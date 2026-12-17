@@ -1,0 +1,276 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #14161a;
+  color: #f3f4f6;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.explorer-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.status-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 0.95rem;
+  color: #cbd5e1;
+}
+
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  margin-top: -3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.hud-interact-prompt {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(17, 20, 26, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 224, 138, 0.45);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 0.8rem;
+  color: #fef3c7;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.hud-interact-prompt b {
+  color: #ffffff;
+}
+
+.hud-bottom-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(17, 20, 26, 0.8);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.76rem;
+  color: #d1d5db;
+  white-space: nowrap;
+}
+
+.hud-bottom-bar b {
+  color: #f9fafb;
+}
+
+.hud-multiplayer {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-mp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(17, 20, 26, 0.82);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 5px 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.hud-mp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  font-size: 0.76rem;
+  color: #e5e7eb;
+  white-space: nowrap;
+}
+
+.hud-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.hud-status-dot.status-connected {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+}
+
+.hud-status-dot.status-waiting,
+.hud-status-dot.status-connecting {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.65);
+  animation: hudPulse 1.6s ease-in-out infinite;
+}
+
+.hud-status-dot.status-error {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.65);
+}
+
+.hud-status-dot.status-offline {
+  background: #9ca3af;
+}
+
+@keyframes hudPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.hud-mp-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: #fef3c7;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.hud-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.hud-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hud-btn-primary {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #d1fae5;
+}
+
+.hud-btn-primary:hover {
+  background: rgba(52, 211, 153, 0.32);
+}
+
+.hud-btn-subtle {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #d1d5db;
+}
+
+.hud-btn-danger {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
+
+.hud-btn-danger:hover {
+  background: rgba(248, 113, 113, 0.25);
+}
+
+.hud-mp-join-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(17, 20, 26, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 5px 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.hud-mp-inline-form {
+  display: inline-flex;
+  align-items: center;
+}
+
+.hud-input {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: #f9fafb;
+  font-size: 0.75rem;
+  padding: 5px 11px;
+  outline: none;
+  width: 220px;
+}
+
+.hud-input:focus {
+  border-color: rgba(52, 211, 153, 0.65);
+}
+
+.hud-name-input {
+  width: 110px;
+  padding: 4px 9px;
+}
+
+.hud-mp-error {
+  background: rgba(127, 29, 29, 0.88);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fee2e2;
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 0.74rem;
+  max-width: 320px;
+}
+
+.remote-player-tag {
+  background: rgba(17, 20, 26, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f9fafb;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}

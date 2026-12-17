@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "room": {
+    "width": 5.03,
+    "depth": 3.08,
+    "height": 2.38,
+    "wallColor": "#e9e5dc",
+    "floorColor": "#b89672",
+    "floorMaterial": {
+      "id": "current",
+      "name": "Current Laminate (Beech 3-Strip)",
+      "albedoUrl": "/textures/floors/current/albedo.jpg",
+      "normalUrl": "/textures/floors/current/normal.png",
+      "roughnessUrl": "/textures/floors/current/roughness.png",
+      "tileSizeMeters": [0.55, 1.0],
+      "rotationDeg": 0,
+      "roughness": 1.0,
+      "normalScale": 0.35,
+      "color": "#ffffff"
+    },
+    "curtainMaterial": {
+      "id": "current-floral",
+      "name": "Current Floral (Olive & Taupe)",
+      "windowStyle": "curtains",
+      "patioHardware": "pole",
+      "albedoUrl": "/textures/curtains/floral/albedo.jpg",
+      "normalUrl": "/textures/curtains/floral/normal.png",
+      "roughnessUrl": "/textures/curtains/floral/roughness.png",
+      "tileSizeMeters": [0.85, 0.85],
+      "color": "#ffffff",
+      "liningColor": "#f3f0e8"
+    },
+    "openings": [
+      {
+        "id": "living-window",
+        "kind": "window",
+        "wall": "front",
+        "center": 1.18,
+        "width": 1.68,
+        "height": 1.58,
+        "sillHeight": 0.7,
+        "recessDepth": 0.28,
+        "panels": 3,
+        "lowerPaneHeight": 0.34,
+        "sillOverhang": 0.055,
+        "curtains": {
+          "sides": ["left"],
+          "panelWidth": 0.3,
+          "outerOverhang": 0.21,
+          "floorClearance": 0.03,
+          "albedoUrl": "/textures/curtains/floral/albedo.jpg",
+          "normalUrl": "/textures/curtains/floral/normal.png",
+          "roughnessUrl": "/textures/curtains/floral/roughness.png",
+          "tileSizeMeters": [0.85, 0.85]
+        }
+      },
+      {
+        "id": "patio-bifold",
+        "kind": "bifold",
+        "wall": "front",
+        "center": -1.0,
+        "width": 1.56,
+        "height": 2.16,
+        "sillHeight": 0,
+        "recessDepth": 0.28,
+        "panels": 3,
+        "curtains": {
+          "sides": ["left", "right"],
+          "panelWidth": 0.42,
+          "outerOverhang": 0.21,
+          "floorClearance": 0.015,
+          "albedoUrl": "/textures/curtains/floral/albedo.jpg",
+          "normalUrl": "/textures/curtains/floral/normal.png",
+          "roughnessUrl": "/textures/curtains/floral/roughness.png",
+          "tileSizeMeters": [0.85, 0.85]
+        }
+      },
+      {
+        "id": "entrance-way",
+        "kind": "doorway",
+        "wall": "back",
+        "center": -1.24,
+        "width": 1.52,
+        "height": 2.12,
+        "sillHeight": 0,
+        "recessDepth": 0.18
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "coffee-table",
+      "name": "Coffee Table",
+      "position": [0.73, 0, 0.25],
+      "rotation": [0, -1.5708, 0],
+      "scale": [1, 1.267, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/coffee-table.glb"
+    },
+    {
+      "id": "sofa",
+      "name": "Sofa",
+      "position": [1.94, 0, 0.36],
+      "rotation": [0, -1.5708, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/sofa.glb"
+    },
+    {
+      "id": "sofa-2",
+      "name": "Sofa Bed (2nd Sofa)",
+      "position": [0.6, 0, -1.06],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/sofa-2.glb"
+    },
+    {
+      "id": "blue-cushion",
+      "name": "Blue Patterned Cushion 1",
+      "position": [1.85, 0.405, 0.04],
+      "rotation": [0, -1.42, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/blue-cushion.glb"
+    },
+    {
+      "id": "blue-cushion-2",
+      "name": "Blue Patterned Cushion 2",
+      "position": [1.86, 0.405, 0.72],
+      "rotation": [0, -1.78, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/blue-cushion.glb"
+    },
+    {
+      "id": "striped-cushion",
+      "name": "Striped Cushion 1",
+      "position": [0.05, 0.29, -0.95],
+      "rotation": [-0.26, 0.42, 0.08],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/striped-cushion.glb"
+    },
+    {
+      "id": "striped-cushion-2",
+      "name": "Striped Cushion 2",
+      "position": [0.24, 0.29, -0.92],
+      "rotation": [-0.22, 0.2, -0.05],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/striped-cushion.glb"
+    },
+    {
+      "id": "striped-cushion-3",
+      "name": "Striped Cushion 3",
+      "position": [0.96, 0.29, -0.92],
+      "rotation": [-0.22, -0.2, 0.05],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/striped-cushion.glb"
+    },
+    {
+      "id": "striped-cushion-4",
+      "name": "Striped Cushion 4",
+      "position": [1.15, 0.29, -0.95],
+      "rotation": [-0.26, -0.42, -0.08],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/striped-cushion.glb"
+    },
+    {
+      "id": "side-table",
+      "name": "Slatted Side Table",
+      "position": [1.98, 0, -0.82],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/side-table.glb"
+    },
+    {
+      "id": "plant-orchid",
+      "name": "Orchid Plant",
+      "position": [1.88, 0.7, 1.66],
+      "rotation": [0, 3.1416, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/plant-orchid.glb"
+    },
+    {
+      "id": "table-lamp",
+      "name": "Table Lamp",
+      "position": [1.62, 0.7, 1.66],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/table-lamp.glb"
+    },
+    {
+      "id": "plant-spider",
+      "name": "Spider Plant",
+      "position": [1.34, 0.7, 1.53],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/plant-spider.glb"
+    },
+    {
+      "id": "plant-small",
+      "name": "Small Potted Plant",
+      "position": [1.06, 0.7, 1.66],
+      "rotation": [0, 3.1416, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/plant-small.glb"
+    },
+    {
+      "id": "plant-tradescantia",
+      "name": "Tradescantia Plant",
+      "position": [0.8, 0.7, 1.66],
+      "rotation": [0, 3.1416, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/plant-tradescantia.glb"
+    },
+    {
+      "id": "snake-plant",
+      "name": "Snake Plant",
+      "position": [0.54, 0.7, 1.66],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/snake-plant.glb"
+    },
+    {
+      "id": "floor-lamp",
+      "name": "Arched Floor Lamp",
+      "position": [1.65, 0, -1.25],
+      "rotation": [0, -0.5, 0],
+      "scale": [0.735, 0.735, 0.735],
+      "floorLocked": true,
+      "modelUrl": "/models/floor-lamp.glb"
+    },
+    {
+      "id": "wooden-shelf",
+      "name": "Wooden Shelf",
+      "position": [2.26, 0, -1.28],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/wooden-shelf.glb"
+    },
+    {
+      "id": "dining-table",
+      "name": "Oak Dining Table",
+      "position": [-1.67, 0, -0.34],
+      "rotation": [0, 0, 0],
+      "scale": [1.026, 1.026, 1.026],
+      "floorLocked": true,
+      "modelUrl": "/models/dining-table.glb"
+    },
+    {
+      "id": "dining-chair",
+      "name": "Dining Chair 1",
+      "position": [-1.94, 0, -0.78],
+      "rotation": [0, 0, 0],
+      "scale": [0.935, 0.935, 0.935],
+      "floorLocked": true,
+      "modelUrl": "/models/dining-chair.glb"
+    },
+    {
+      "id": "dining-chair-2",
+      "name": "Dining Chair 2",
+      "position": [-1.4, 0, -0.78],
+      "rotation": [0, 0, 0],
+      "scale": [0.935, 0.935, 0.935],
+      "floorLocked": true,
+      "modelUrl": "/models/dining-chair.glb"
+    },
+    {
+      "id": "dining-chair-3",
+      "name": "Dining Chair 3",
+      "position": [-1.94, 0, 0.1],
+      "rotation": [0, 3.1416, 0],
+      "scale": [0.935, 0.935, 0.935],
+      "floorLocked": true,
+      "modelUrl": "/models/dining-chair.glb"
+    },
+    {
+      "id": "dining-chair-4",
+      "name": "Dining Chair 4",
+      "position": [-1.4, 0, 0.1],
+      "rotation": [0, 3.1416, 0],
+      "scale": [0.935, 0.935, 0.935],
+      "floorLocked": true,
+      "modelUrl": "/models/dining-chair.glb"
+    },
+    {
+      "id": "christmas-tree",
+      "name": "Christmas Tree",
+      "position": [-1.82, 0, 1.1],
+      "rotation": [0, -0.5, 0],
+      "scale": [0.73, 0.73, 0.73],
+      "floorLocked": true,
+      "modelUrl": "/models/christmas-tree.glb",
+      "light": {
+        "enabled": true,
+        "offset": [0, 0.75, 0],
+        "color": "#d8ebff",
+        "intensity": 0.8,
+        "distance": 3.5,
+        "decay": 2,
+        "castShadow": false,
+        "bulbRadius": 0
+      }
+    },
+    {
+      "id": "doormat",
+      "name": "Coir Doormat",
+      "position": [-0.95, 0, 1.25],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": true,
+      "modelUrl": "/models/doormat.glb"
+    },
+    {
+      "id": "radiator",
+      "name": "Horizontal Radiator",
+      "position": [1.25, 0.1, 1.47],
+      "rotation": [0, 3.1416, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/radiator.glb"
+    },
+    {
+      "id": "vertical-radiator",
+      "name": "Vertical Radiator",
+      "position": [2.48, 0.12, 1.18],
+      "rotation": [0, -1.5708, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/vertical-radiator.glb"
+    },
+    {
+      "id": "ceiling-light",
+      "name": "Ceiling Pendant Light (Seating)",
+      "position": [0.85, 1.9, -0.05],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/ceiling-light.glb",
+      "light": {
+        "enabled": true,
+        "offset": [0, 0.08, 0],
+        "color": "#fff0dc",
+        "intensity": 10,
+        "distance": 8,
+        "decay": 2,
+        "castShadow": true,
+        "bulbRadius": 0.035
+      }
+    },
+    {
+      "id": "ceiling-light-dining",
+      "name": "Ceiling Pendant Light (Dining)",
+      "position": [-1.55, 1.9, -0.15],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/ceiling-light.glb",
+      "light": {
+        "enabled": true,
+        "offset": [0, 0.08, 0],
+        "color": "#fff0dc",
+        "intensity": 10,
+        "distance": 8,
+        "decay": 2,
+        "castShadow": true,
+        "bulbRadius": 0.035
+      }
+    },
+    {
+      "id": "wall-art-gold",
+      "name": "Gold Framed Wedding Photo",
+      "position": [2.49, 1.35, -0.35],
+      "rotation": [0, -1.5708, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/wall-art-gold.glb"
+    },
+    {
+      "id": "wall-art-black",
+      "name": "Black Framed Puzzle Photo",
+      "position": [2.49, 1.35, 0.42],
+      "rotation": [0, -1.5708, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/wall-art-black.glb"
+    },
+    {
+      "id": "wall-art-landscape",
+      "name": "Framed Landscape Painting",
+      "position": [0.45, 1.35, -1.52],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/wall-art-landscape.glb"
+    },
+    {
+      "id": "light-switch",
+      "name": "Brass Light Switch",
+      "position": [-0.24, 1.2, -1.52],
+      "rotation": [0, 0, 0],
+      "scale": [1, 1, 1],
+      "floorLocked": false,
+      "modelUrl": "/models/light-switch.glb"
+    }
+  ]
+}

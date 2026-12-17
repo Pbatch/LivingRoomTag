@@ -1,0 +1,14 @@
+{
+  "name": "living-room-tag-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "game"
+  ],
+  "scripts": {
+    "dev": "npm --workspace=living-room-tag run dev",
+    "tsc": "npm --workspace=@render/scene-shared run tsc && npm --workspace=living-room-tag run tsc",
+    "lint": "npm --workspace=@render/scene-shared run lint && npm --workspace=living-room-tag run lint",
+    "build": "npm --workspace=@render/scene-shared run tsc && npm --workspace=living-room-tag run build"
+  }
+}
