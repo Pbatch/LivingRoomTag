@@ -32,6 +32,17 @@ If the `SceneManifest` schema changed, copy `packages/scene-shared/` across too.
 
 When adding new hardcoded asset paths in code, wrap them in `assetUrl('/textures/...')` instead of using bare `/...` paths.
 
+## Multiplayer TURN relay
+Players connect peer-to-peer over WebRTC. On some networks (mobile data/CGNAT, strict office or school firewalls) a direct link is impossible and traffic must go through a TURN relay. Configure one with build-time env vars:
+
+| Env var (local `game/.env.local`) | GitHub Actions secret |
+| --- | --- |
+| `VITE_TURN_URLS` (comma-separated `turn:`/`turns:` URLs) | `TURN_URLS` |
+| `VITE_TURN_USERNAME` | `TURN_USERNAME` |
+| `VITE_TURN_CREDENTIAL` | `TURN_CREDENTIAL` |
+
+These values end up in the public JS bundle, so use a TURN plan with a usage cap (e.g. Metered's free tier). Without them the game still works whenever a direct connection is possible.
+
 ## Checks
 ```bash
 npm run tsc

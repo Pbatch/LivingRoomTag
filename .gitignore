@@ -14,3 +14,5 @@ packages/*/dist/
 # OS / Editor
 .DS_Store
 .env
+.env.local
+.env.*.local

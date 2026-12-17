@@ -14,6 +14,7 @@ import {
   savePlayerName,
   setRoomCodeInUrl,
 } from './roomUrl';
+import { TURN_CONFIG, TURN_CONFIGURED } from './turnConfig';
 import type {
   MultiplayerStatus,
   PlayerPosePacket,
@@ -132,7 +133,7 @@ export function useMultiplayerRoom({
 
     let room: Room;
     try {
-      room = joinRoom({ appId: APP_ID }, roomCode);
+      room = joinRoom({ appId: APP_ID, turnConfig: TURN_CONFIG }, roomCode);
     } catch (err) {
       setStatus('error');
       setErrorMessage(err instanceof Error ? err.message : 'Failed to join room');
@@ -216,7 +217,11 @@ export function useMultiplayerRoom({
         setStatus('error');
         setErrorMessage('Signaling relay unreachable. Check your internet connection.');
       } else if (roomError.code === 'peer-connect-failed') {
-        setErrorMessage('Direct P2P connection blocked by a strict firewall/NAT.');
+        setErrorMessage(
+          TURN_CONFIGURED
+            ? "Couldn't reach a player, even through the TURN relay. Check the relay credentials."
+            : 'Direct P2P connection blocked by a strict firewall/NAT, and no TURN relay is configured.',
+        );
       }
     });
 
