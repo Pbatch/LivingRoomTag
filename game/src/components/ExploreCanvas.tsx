@@ -7,32 +7,107 @@ import {
   RoomShell,
   SceneLighting,
   SofaCompartments,
-  StaticSceneItem,
   type SceneItem,
   type SceneManifest,
 } from '@render/scene-shared';
 import type { PlayerPosePacket, RemotePlayerLiveState } from '../multiplayer/types';
 import {
+  type BounceLanding,
   ChameleonController,
+  type CushionTarget,
+  type DrawerId,
   type DrawerTarget,
   type InteractTarget,
+  type LightTarget,
 } from './ChameleonController';
+import { ExploreSceneItem } from './ExploreSceneItem';
 import type { PlayableCharacterId } from './PlantCharacter';
 import { RemotePlayers } from './RemotePlayers';
+
+/** Wall switch item that flips a random ceiling light. */
+const LIGHT_SWITCH_ID = 'light-switch';
+/** Switch plate height in model units (its pivot is the plate's bottom edge). */
+const LIGHT_SWITCH_HEIGHT = 0.086;
+/** Vertical slack around the plate within which the character can press it. */
+const LIGHT_SWITCH_REACH_MARGIN = 0.04;
+
+/** Lamps and the tree are toggled directly; ceiling lights only via the wall switch. */
+function isLightTargetItem(item: SceneItem): boolean {
+  if (item.id === LIGHT_SWITCH_ID) return true;
+  return Boolean(item.light) && !item.id.startsWith('ceiling-light');
+}
 
 export interface ExploreCanvasProps {
   manifest: SceneManifest;
   characterId: PlayableCharacterId;
   playerName: string;
-  isCrouching: boolean;
   respawnNonce: number;
   closedCurtains: Record<string, boolean>;
   openSofaDrawers: Record<'left' | 'right', boolean>;
   openTableDrawers: Record<'left' | 'right', boolean>;
+  /** Latest cushion bounce (nonce increments per press of E on a blue cushion). */
+  cushionBounce: { nonce: number; cushionId: string | null };
   remotePeerIds: string[];
   remotePosesRef: React.RefObject<Map<string, RemotePlayerLiveState>>;
   onInteractTargetChange: (target: InteractTarget | null) => void;
+  onCompartmentChange: (drawerId: DrawerId | null) => void;
   onLocalPoseUpdate: (pose: PlayerPosePacket) => void;
+}
+
+/** Blue cushions act as trampolines onto the coffee table. */
+const TRAMPOLINE_CUSHION_IDS = ['blue-cushion', 'blue-cushion-2'];
+
+/**
+ * Coffee table model's top surface, in item-local meters before scale (from coffee-table.glb):
+ * top at y ≈ 0.45, footprint ±0.426 × ±0.246. Landing spots are inset from the edges.
+ */
+const TABLE_TOP_Y = 0.45;
+const TABLE_TOP_HALF_X = 0.426;
+const TABLE_TOP_HALF_Z = 0.246;
+const TABLE_LANDING_INSET = 0.1;
+
+/** Squashes and springs back the cushion that was just bounced on (visual only). */
+function CushionSquash({
+  worldGroupRef,
+  bounce,
+}: {
+  worldGroupRef: React.RefObject<THREE.Group | null>;
+  bounce: { nonce: number; cushionId: string | null };
+}) {
+  const stateRef = useRef<{
+    obj: THREE.Object3D;
+    base: THREE.Vector3;
+    elapsed: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (bounce.nonce === 0 || !bounce.cushionId) return;
+    const prev = stateRef.current;
+    if (prev) prev.obj.scale.copy(prev.base);
+    const obj = worldGroupRef.current?.getObjectByName(`scene-item-${bounce.cushionId}`);
+    stateRef.current = obj ? { obj, base: obj.scale.clone(), elapsed: 0 } : null;
+  }, [bounce.nonce, bounce.cushionId, worldGroupRef]);
+
+  useFrame((_, delta) => {
+    const state = stateRef.current;
+    if (!state) return;
+    state.elapsed += Math.min(delta, 0.05);
+    const t = state.elapsed;
+    if (t > 0.9) {
+      state.obj.scale.copy(state.base);
+      stateRef.current = null;
+      return;
+    }
+    // Damped spring: squash down first, then wobble back to rest
+    const squash = 0.38 * Math.exp(-6 * t) * Math.cos(t * 22);
+    state.obj.scale.set(
+      state.base.x * (1 + squash * 0.35),
+      state.base.y * (1 - squash),
+      state.base.z * (1 + squash * 0.35),
+    );
+  });
+
+  return null;
 }
 
 const FAIRY_COLORS = ['#fff4d2', '#cfe8ff', '#ffe08a', '#ffd6e8'];
@@ -97,7 +172,8 @@ function ChristmasTreeFairyLights({ item }: { item: SceneItem }) {
 
 /**
  * Freezes point-light cube shadow maps (2 lights × 6 faces = 12 passes/frame)
- * and only re-bakes them while GLBs stream in or when room lights toggle.
+ * and only re-bakes them while GLBs stream in. Lights stay mounted when switched off
+ * (see ExploreSceneItem), so toggling one leaves the baked shadow maps valid.
  */
 function StaticShadowManager() {
   const { gl } = useThree();
@@ -133,20 +209,53 @@ export function ExploreCanvas({
   manifest,
   characterId,
   playerName,
-  isCrouching,
   respawnNonce,
   closedCurtains,
   openSofaDrawers,
   openTableDrawers,
+  cushionBounce,
   remotePeerIds,
   remotePosesRef,
   onInteractTargetChange,
+  onCompartmentChange,
   onLocalPoseUpdate,
 }: ExploreCanvasProps) {
   const worldGroupRef = useRef<THREE.Group>(null);
   const christmasTree = manifest.items.find((item) => item.id === 'christmas-tree') ?? null;
   const windowSofa = manifest.items.find((item) => item.id === 'sofa') ?? null;
   const coffeeTable = manifest.items.find((item) => item.id === 'coffee-table') ?? null;
+
+  const lightTargetsKey = manifest.items
+    .filter(isLightTargetItem)
+    .map((item) => `${item.id}:${item.name}:${item.position.join(',')}`)
+    .join('|');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rebuilt only when lit items move
+  const lightTargets = useMemo<LightTarget[]>(
+    () =>
+      manifest.items
+        .filter(isLightTargetItem)
+        .map((item) => ({
+          itemId: item.id,
+          label:
+            item.id === 'christmas-tree'
+              ? 'Christmas Tree lights'
+              : item.id === LIGHT_SWITCH_ID
+                ? 'Light Switch'
+                : item.name,
+          position: item.position,
+          reach: item.id === 'christmas-tree' ? 0.58 : 0.5,
+          isSwitch: item.id === LIGHT_SWITCH_ID,
+          // The switch is high on the wall: only reachable mid-jump from the sofa back below it
+          reachHeight:
+            item.id === LIGHT_SWITCH_ID
+              ? ([
+                  item.position[1] - LIGHT_SWITCH_REACH_MARGIN,
+                  item.position[1] + LIGHT_SWITCH_HEIGHT * item.scale[1] + LIGHT_SWITCH_REACH_MARGIN,
+                ] as [number, number])
+              : undefined,
+        })),
+    [lightTargetsKey],
+  );
 
   const drawers = useMemo<DrawerTarget[]>(() => {
     const targets: DrawerTarget[] = [];
@@ -220,10 +329,29 @@ export function ExploreCanvas({
     openTableDrawers.right,
   ]);
 
-  const lightKey = manifest.items
-    .filter((item) => Boolean(item.light))
-    .map((item) => `${item.id}:${item.light?.enabled ? 1 : 0}`)
-    .join(',');
+  const cushions = useMemo<CushionTarget[]>(
+    () =>
+      manifest.items
+        .filter((item) => TRAMPOLINE_CUSHION_IDS.includes(item.id))
+        .map((item) => ({ cushionId: item.id, label: item.name, position: item.position })),
+    [manifest.items],
+  );
+
+  const bounceLanding = useMemo<BounceLanding | null>(() => {
+    if (!coffeeTable) return null;
+    const [sx, sy, sz] = coffeeTable.scale;
+    const hx = Math.max(0, TABLE_TOP_HALF_X * sx - TABLE_LANDING_INSET);
+    const hz = Math.max(0, TABLE_TOP_HALF_Z * sz - TABLE_LANDING_INSET);
+    const cos = Math.abs(Math.cos(coffeeTable.rotation[1]));
+    const sin = Math.abs(Math.sin(coffeeTable.rotation[1]));
+    return {
+      x: coffeeTable.position[0],
+      y: coffeeTable.position[1] + TABLE_TOP_Y * sy,
+      z: coffeeTable.position[2],
+      halfX: cos * hx + sin * hz,
+      halfZ: sin * hx + cos * hz,
+    };
+  }, [coffeeTable]);
 
   return (
     <Canvas
@@ -232,32 +360,45 @@ export function ExploreCanvas({
       gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
       camera={{ position: [0, 0.7, 2.0], fov: 58, near: 0.03, far: 100 }}
     >
-      <StaticShadowManager key={lightKey} />
+      <StaticShadowManager />
       <SceneLighting manifest={manifest} showContactShadows={false} />
 
       <Bvh firstHitOnly>
         <group ref={worldGroupRef} name="explorable-world">
           <RoomShell room={manifest.room} closedCurtains={closedCurtains} />
           {manifest.items.map((item) => (
-            <StaticSceneItem key={item.id} item={item} />
+            <ExploreSceneItem key={item.id} item={item} />
           ))}
+          {/* Collidable so the chameleon can climb in and be shut inside the sofa / table */}
+          {windowSofa && (
+            <SofaCompartments sofa={windowSofa} openDrawers={openSofaDrawers} collidable />
+          )}
+          {coffeeTable && (
+            <CoffeeTableCompartments
+              table={coffeeTable}
+              openDrawers={openTableDrawers}
+              collidable
+            />
+          )}
         </group>
       </Bvh>
 
       {christmasTree && <ChristmasTreeFairyLights item={christmasTree} />}
-      {windowSofa && <SofaCompartments sofa={windowSofa} openDrawers={openSofaDrawers} />}
-      {coffeeTable && <CoffeeTableCompartments table={coffeeTable} openDrawers={openTableDrawers} />}
+      <CushionSquash worldGroupRef={worldGroupRef} bounce={cushionBounce} />
 
       <ChameleonController
         room={manifest.room}
         worldGroupRef={worldGroupRef}
         characterId={characterId}
         playerName={playerName}
-        isCrouching={isCrouching}
         respawnNonce={respawnNonce}
-        christmasTreePos={christmasTree?.position ?? null}
+        lightTargets={lightTargets}
         drawers={drawers}
+        cushions={cushions}
+        bounceLanding={bounceLanding}
+        bounceNonce={cushionBounce.nonce}
         onInteractTargetChange={onInteractTargetChange}
+        onCompartmentChange={onCompartmentChange}
         onLocalPoseUpdate={onLocalPoseUpdate}
       />
 

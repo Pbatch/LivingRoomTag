@@ -5,6 +5,7 @@ import {
   type Room,
   type SharedState,
 } from 'trystero';
+import type { PlayableCharacterId } from '../components/PlantCharacter';
 import {
   buildInviteUrl,
   generateRoomCode,
@@ -22,9 +23,26 @@ import type {
   SharedRoomState,
 } from './types';
 
-const APP_ID = 'render-living-room-explorer-v1';
+const APP_ID = 'render-living-room-explorer-v2';
+export const MAX_PLAYERS = 2;
 const POSE_SEND_INTERVAL_MS = 50; // 20 Hz while moving
 const POSE_HEARTBEAT_MS = 1000; // 1 Hz while idle
+
+/** Sent to each new peer so everyone agrees who joined first (no shared clock needed). */
+interface HelloPacket {
+  msInRoom: number;
+  characterId: PlayableCharacterId;
+}
+
+const CHARACTER_IDS: readonly PlayableCharacterId[] = ['mint', 'pink'];
+
+function randomCharacterId(): PlayableCharacterId {
+  return CHARACTER_IDS[Math.floor(Math.random() * CHARACTER_IDS.length)];
+}
+
+function otherCharacterId(id: PlayableCharacterId): PlayableCharacterId {
+  return id === 'mint' ? 'pink' : 'mint';
+}
 
 export interface UseMultiplayerRoomOptions {
   initialRoomState: SharedRoomState;
@@ -37,6 +55,8 @@ export interface MultiplayerController {
   status: MultiplayerStatus;
   errorMessage: string | null;
   playerName: string;
+  /** Random for the first player in a room; the second player gets the other character. */
+  characterId: PlayableCharacterId;
   remotePeerIds: string[];
   remotePosesRef: React.RefObject<Map<string, RemotePlayerLiveState>>;
   setPlayerName: (name: string) => void;
@@ -93,8 +113,12 @@ export function useMultiplayerRoom({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [playerName, setPlayerNameState] = useState<string>(() => loadOrCreatePlayerName());
   const [remotePeerIds, setRemotePeerIds] = useState<string[]>([]);
+  const [characterId, setCharacterId] = useState<PlayableCharacterId>(randomCharacterId);
+  const characterIdRef = useRef(characterId);
+  characterIdRef.current = characterId;
 
   const remotePosesRef = useRef<Map<string, RemotePlayerLiveState>>(new Map());
+  const admittedPeerIdsRef = useRef<string[]>([]);
   const roomRef = useRef<Room | null>(null);
   const poseActionRef = useRef<MessageAction<PlayerPosePacket> | null>(null);
   const sharedStateRef = useRef<SharedState<SharedRoomState> | null>(null);
@@ -117,8 +141,8 @@ export function useMultiplayerRoom({
   useEffect(() => {
     if (!roomCode) {
       setStatus('offline');
-      setErrorMessage(null);
       setRemotePeerIds([]);
+      admittedPeerIdsRef.current = [];
       remotePosesRef.current.clear();
       return;
     }
@@ -127,6 +151,7 @@ export function useMultiplayerRoom({
     setStatus('connecting');
     setErrorMessage(null);
     setRemotePeerIds([]);
+    admittedPeerIdsRef.current = [];
     remotePosesRef.current.clear();
     lastSentPoseRef.current = null;
     lastSendTimeRef.current = 0;
@@ -144,6 +169,64 @@ export function useMultiplayerRoom({
 
     const poseAction = room.makeAction<PlayerPosePacket>('pose');
     poseActionRef.current = poseAction;
+    const helloAction = room.makeAction<HelloPacket>('hello');
+
+    // Local-clock time at which each peer (and we) joined, used to enforce MAX_PLAYERS:
+    // the earliest MAX_PLAYERS arrivals keep playing, later arrivals leave.
+    const joinedAt = performance.now();
+    const peerJoinedAt = new Map<string, number>();
+    const peerCharacterIds = new Map<string, PlayableCharacterId>();
+
+    const sendLatestPose = (peerId: string) => {
+      const latestPose = lastLocalPoseRef.current;
+      if (!latestPose) return;
+      void poseAction.send(latestPose, { target: peerId }).catch(() => {
+        // Ignore transient send errors during initial peer handshake
+      });
+    };
+
+    const recomputeAdmitted = () => {
+      const selfId = selfPeerIdRef.current ?? '';
+      const ranked = [
+        { peerId: selfId, at: joinedAt, isSelf: true },
+        ...[...peerJoinedAt].map(([peerId, at]) => ({ peerId, at, isSelf: false })),
+      ].sort((a, b) => a.at - b.at || a.peerId.localeCompare(b.peerId));
+      const admitted = ranked.slice(0, MAX_PLAYERS);
+
+      if (!admitted.some((entry) => entry.isSelf)) {
+        cancelled = true;
+        setErrorMessage(`That room is full (max ${MAX_PLAYERS} players).`);
+        setRoomCodeInUrl(null);
+        setRoomCode(null);
+        return;
+      }
+
+      // The earliest player keeps their character; the second takes the other one
+      const first = admitted[0];
+      if (!first.isSelf) {
+        const firstCharacter = peerCharacterIds.get(first.peerId);
+        if (firstCharacter) {
+          const assigned = otherCharacterId(firstCharacter);
+          characterIdRef.current = assigned;
+          setCharacterId(assigned);
+          const latestPose = lastLocalPoseRef.current;
+          if (latestPose) lastLocalPoseRef.current = { ...latestPose, characterId: assigned };
+        }
+      }
+
+      const previous = admittedPeerIdsRef.current;
+      const next = admitted.filter((entry) => !entry.isSelf).map((entry) => entry.peerId);
+      admittedPeerIdsRef.current = next;
+      for (const peerId of remotePosesRef.current.keys()) {
+        if (!next.includes(peerId)) remotePosesRef.current.delete(peerId);
+      }
+      for (const peerId of next) {
+        if (!previous.includes(peerId)) sendLatestPose(peerId);
+      }
+      setRemotePeerIds(next);
+      setStatus(next.length > 0 ? 'connected' : 'waiting');
+      if (next.length > 0) setErrorMessage(null);
+    };
 
     const sharedState = room.makeState<SharedRoomState>(
       'room-state',
@@ -166,13 +249,19 @@ export function useMultiplayerRoom({
 
     const unsubPose = poseAction.onMessage((packet, { peerId }) => {
       if (cancelled) return;
+      if (!admittedPeerIdsRef.current.includes(peerId)) return;
       remotePosesRef.current.set(peerId, {
         ...packet,
         peerId,
         lastSeenAt: performance.now(),
       });
-      setRemotePeerIds((prev) => (prev.includes(peerId) ? prev : [...prev, peerId]));
-      setStatus('connected');
+    });
+
+    const unsubHello = helloAction.onMessage((packet, { peerId }) => {
+      if (cancelled) return;
+      peerJoinedAt.set(peerId, performance.now() - Math.max(0, packet.msInRoom));
+      peerCharacterIds.set(peerId, packet.characterId);
+      recomputeAdmitted();
     });
 
     const unsubRoomState = sharedState.onChange(
@@ -186,29 +275,23 @@ export function useMultiplayerRoom({
 
     const unsubJoin = room.onPeerJoin(({ peerId }) => {
       if (cancelled) return;
-      setRemotePeerIds((prev) => (prev.includes(peerId) ? prev : [...prev, peerId]));
-      setStatus('connected');
-      setErrorMessage(null);
-
-      // Immediately share our latest pose with the newly joined peer
-      const latestPose = lastLocalPoseRef.current;
-      if (latestPose) {
-        void poseAction.send(latestPose, { target: peerId }).catch(() => {
+      // Tell the new peer how long we've been here; they're admitted once their hello arrives
+      void helloAction
+        .send(
+          { msInRoom: performance.now() - joinedAt, characterId: characterIdRef.current },
+          { target: peerId },
+        )
+        .catch(() => {
           // Ignore transient send errors during initial peer handshake
         });
-      }
     });
 
     const unsubLeave = room.onPeerLeave(({ peerId }) => {
       if (cancelled) return;
+      peerJoinedAt.delete(peerId);
+      peerCharacterIds.delete(peerId);
       remotePosesRef.current.delete(peerId);
-      setRemotePeerIds((prev) => {
-        const next = prev.filter((id) => id !== peerId);
-        if (next.length === 0) {
-          setStatus('waiting');
-        }
-        return next;
-      });
+      recomputeAdmitted();
     });
 
     const unsubError = room.onError((roomError) => {
@@ -228,6 +311,7 @@ export function useMultiplayerRoom({
     return () => {
       cancelled = true;
       unsubPose();
+      unsubHello();
       unsubRoomState();
       unsubJoin();
       unsubLeave();
@@ -245,6 +329,7 @@ export function useMultiplayerRoom({
 
   const createRoom = useCallback(() => {
     const code = generateRoomCode();
+    setErrorMessage(null);
     setRoomCodeInUrl(code);
     setRoomCode(code);
     return code;
@@ -273,8 +358,8 @@ export function useMultiplayerRoom({
 
     const action = poseActionRef.current;
     const room = roomRef.current;
-    if (!action || !room) return;
-    if (Object.keys(room.getPeers()).length === 0) return;
+    const targets = admittedPeerIdsRef.current;
+    if (!action || !room || targets.length === 0) return;
 
     const now = performance.now();
     const elapsed = now - lastSendTimeRef.current;
@@ -290,7 +375,7 @@ export function useMultiplayerRoom({
 
     lastSendTimeRef.current = now;
     lastSentPoseRef.current = { ...pose };
-    void action.send(pose).catch(() => {
+    void action.send(pose, { target: targets }).catch(() => {
       // Ignore transient WebRTC send errors
     });
   }, []);
@@ -309,6 +394,7 @@ export function useMultiplayerRoom({
     status,
     errorMessage,
     playerName,
+    characterId,
     remotePeerIds,
     remotePosesRef,
     setPlayerName,

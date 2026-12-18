@@ -16,7 +16,8 @@ export interface PlayerPosePacket {
 }
 
 export interface SharedRoomState {
-  christmasTreeLightsOn: boolean;
+  /** Item id -> light on/off, for lights someone has toggled (others keep the scene default). */
+  lightsOn: Record<string, boolean>;
   closedCurtains: Record<string, boolean>;
   openSofaDrawers: {
     left: boolean;

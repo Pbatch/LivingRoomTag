@@ -5,19 +5,23 @@ import type { InteractTarget } from './ChameleonController';
 
 export interface ExploreHudProps {
   interactTarget: InteractTarget | null;
-  christmasTreeLightsOn: boolean;
+  /** Item id -> whether its light is on. */
+  lightsOn: Record<string, boolean>;
   closedCurtains: Record<string, boolean>;
   openSofaDrawers: Record<'left' | 'right', boolean>;
   openTableDrawers: Record<'left' | 'right', boolean>;
+  /** Inside a drawer that is shut (sofa or coffee table). */
+  isShutIn: boolean;
   multiplayer: MultiplayerController;
 }
 
 export function ExploreHud({
   interactTarget,
-  christmasTreeLightsOn,
+  lightsOn,
   closedCurtains,
   openSofaDrawers,
   openTableDrawers,
+  isShutIn,
   multiplayer,
 }: ExploreHudProps) {
   const [copied, setCopied] = useState(false);
@@ -106,8 +110,10 @@ export function ExploreHud({
   };
 
   let promptAction: string | null = null;
-  if (interactTarget?.kind === 'christmas-tree') {
-    promptAction = `turn ${christmasTreeLightsOn ? 'off' : 'on'} ${interactTarget.label}`;
+  if (interactTarget?.kind === 'light') {
+    promptAction = `turn ${lightsOn[interactTarget.itemId] ? 'off' : 'on'} ${interactTarget.label}`;
+  } else if (interactTarget?.kind === 'light-switch') {
+    promptAction = `flip the ${interactTarget.label}`;
   } else if (interactTarget?.kind === 'curtains') {
     const isClosed = Boolean(closedCurtains[interactTarget.openingId]);
     promptAction = `${isClosed ? 'open' : 'close'} ${interactTarget.label}`;
@@ -121,6 +127,8 @@ export function ExploreHud({
             ? openTableDrawers.left
             : openTableDrawers.right;
     promptAction = `${isOpen ? 'close' : 'open'} ${interactTarget.label}`;
+  } else if (interactTarget?.kind === 'cushion') {
+    promptAction = 'bounce onto the Coffee Table';
   }
 
   const totalPlayers = multiplayer.remotePeerIds.length + 1;
@@ -133,6 +141,7 @@ export function ExploreHud({
 
   return (
     <div className="hud-overlay">
+      <div className={`hud-sofa-vignette${isShutIn ? ' is-active' : ''}`} />
       <div className="hud-multiplayer">
         {!multiplayer.roomCode ? (
           <div className="hud-mp-row">
@@ -237,8 +246,8 @@ export function ExploreHud({
 
       <div className="hud-bottom-bar">
         <span>
-          <b>WASD</b> Move • <b>Space</b> Jump • <b>C / Shift</b> Crouch • <b>Space + Shift</b>{' '}
-          Slide • <b>1 / 2</b> Character • <b>R</b> Respawn
+          <b>WASD</b> Move • <b>J / L</b> Turn • <b>Space</b> Jump • <b>K</b> Crouch •{' '}
+          <b>Space + K</b> Slide • <b>R</b> Respawn
         </span>
       </div>
     </div>

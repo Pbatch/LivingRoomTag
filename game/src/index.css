@@ -274,3 +274,21 @@ body,
   white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
+
+.hud-sofa-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(10, 8, 6, 0.15) 0%,
+    rgba(10, 8, 6, 0.6) 55%,
+    rgba(5, 4, 3, 0.92) 100%
+  );
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.hud-sofa-vignette.is-active {
+  opacity: 1;
+}
+

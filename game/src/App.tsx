@@ -3,16 +3,18 @@ import { useSceneManifest } from '@render/scene-shared';
 import type { DrawerId, InteractTarget } from './components/ChameleonController';
 import { ExploreCanvas } from './components/ExploreCanvas';
 import { ExploreHud } from './components/ExploreHud';
-import type { PlayableCharacterId } from './components/PlantCharacter';
 import type { SharedRoomState } from './multiplayer/types';
 import { useMultiplayerRoom } from './multiplayer/useMultiplayerRoom';
 
+/** The Christmas tree starts dark; every other light starts as scene.json sets it. */
+const INITIAL_LIGHTS_ON: Record<string, boolean> = { 'christmas-tree': false };
+
 export default function App() {
   const { manifest, setManifest, error } = useSceneManifest('/scene.json');
-  const [characterId, setCharacterId] = useState<PlayableCharacterId>('mint');
-  const [isCrouching, setIsCrouching] = useState(false);
   const [interactTarget, setInteractTarget] = useState<InteractTarget | null>(null);
-  const [christmasTreeLightsOn, setChristmasTreeLightsOn] = useState(false);
+  const [insideCompartment, setInsideCompartment] = useState<DrawerId | null>(null);
+  // Toggled lights by item id; anything absent uses scene.json's `light.enabled`
+  const [lightsOn, setLightsOn] = useState<Record<string, boolean>>(INITIAL_LIGHTS_ON);
   const [closedCurtains, setClosedCurtains] = useState<Record<string, boolean>>({});
   const [openSofaDrawers, setOpenSofaDrawers] = useState<{ left: boolean; right: boolean }>({
     left: false,
@@ -23,15 +25,19 @@ export default function App() {
     right: false,
   });
   const [respawnNonce, setRespawnNonce] = useState(0);
+  const [cushionBounce, setCushionBounce] = useState<{
+    nonce: number;
+    cushionId: string | null;
+  }>({ nonce: 0, cushionId: null });
 
   const roomStateRef = useRef<SharedRoomState>({
-    christmasTreeLightsOn,
+    lightsOn,
     closedCurtains,
     openSofaDrawers,
     openTableDrawers,
   });
   roomStateRef.current = {
-    christmasTreeLightsOn,
+    lightsOn,
     closedCurtains,
     openSofaDrawers,
     openTableDrawers,
@@ -39,7 +45,7 @@ export default function App() {
 
   const initialSharedRoomState = useMemo<SharedRoomState>(
     () => ({
-      christmasTreeLightsOn: false,
+      lightsOn: INITIAL_LIGHTS_ON,
       closedCurtains: {},
       openSofaDrawers: { left: false, right: false },
       openTableDrawers: { left: false, right: false },
@@ -48,7 +54,7 @@ export default function App() {
   );
 
   const handleRemoteRoomState = useCallback((nextState: SharedRoomState) => {
-    setChristmasTreeLightsOn(Boolean(nextState.christmasTreeLightsOn));
+    setLightsOn(nextState.lightsOn ?? INITIAL_LIGHTS_ON);
     setClosedCurtains(nextState.closedCurtains ?? {});
     setOpenSofaDrawers({
       left: Boolean(nextState.openSofaDrawers?.left),
@@ -65,35 +71,63 @@ export default function App() {
     onRemoteRoomState: handleRemoteRoomState,
   });
 
-  // Keep manifest's Christmas tree light synced with shared room state
+  // Keep the manifest's item lights synced with the shared on/off state
   const isManifestLoaded = manifest !== null;
   useEffect(() => {
     if (!isManifestLoaded) return;
     setManifest((prev) => {
       if (!prev) return prev;
-      const tree = prev.items.find((item) => item.id === 'christmas-tree');
-      if (!tree?.light || tree.light.enabled === christmasTreeLightsOn) {
-        return prev;
-      }
+      const needsUpdate = prev.items.some(
+        (item) =>
+          item.light && item.id in lightsOn && item.light.enabled !== lightsOn[item.id],
+      );
+      if (!needsUpdate) return prev;
       return {
         ...prev,
         items: prev.items.map((item) =>
-          item.id === 'christmas-tree' && item.light
-            ? { ...item, light: { ...item.light, enabled: christmasTreeLightsOn } }
+          item.light && item.id in lightsOn && item.light.enabled !== lightsOn[item.id]
+            ? { ...item, light: { ...item.light, enabled: lightsOn[item.id] } }
             : item,
         ),
       };
     });
-  }, [isManifestLoaded, christmasTreeLightsOn, setManifest]);
+  }, [isManifestLoaded, lightsOn, setManifest]);
 
-  const handleToggleChristmasTreeLights = useCallback(() => {
-    const nextEnabled = !roomStateRef.current.christmasTreeLightsOn;
-    setChristmasTreeLightsOn(nextEnabled);
-    multiplayer.broadcastRoomState({
-      ...roomStateRef.current,
-      christmasTreeLightsOn: nextEnabled,
-    });
-  }, [multiplayer]);
+  // Effective on/off for every item with a light (for HUD prompts)
+  const effectiveLightsOn = useMemo<Record<string, boolean>>(() => {
+    const result: Record<string, boolean> = {};
+    for (const item of manifest?.items ?? []) {
+      if (item.light) result[item.id] = lightsOn[item.id] ?? item.light.enabled;
+    }
+    return result;
+  }, [manifest, lightsOn]);
+  const effectiveLightsOnRef = useRef(effectiveLightsOn);
+  effectiveLightsOnRef.current = effectiveLightsOn;
+
+  const handleToggleLight = useCallback(
+    (itemId: string) => {
+      const nextLights = {
+        ...roomStateRef.current.lightsOn,
+        [itemId]: !effectiveLightsOnRef.current[itemId],
+      };
+      setLightsOn(nextLights);
+      multiplayer.broadcastRoomState({
+        ...roomStateRef.current,
+        lightsOn: nextLights,
+      });
+    },
+    [multiplayer],
+  );
+
+  // The wall switch flips one of the ceiling lights, picked at random
+  const handleFlipLightSwitch = useCallback(() => {
+    const ceilingLightIds = Object.keys(effectiveLightsOnRef.current).filter((id) =>
+      id.startsWith('ceiling-light'),
+    );
+    if (ceilingLightIds.length === 0) return;
+    const pick = ceilingLightIds[Math.floor(Math.random() * ceilingLightIds.length)];
+    handleToggleLight(pick);
+  }, [handleToggleLight]);
 
   const handleToggleCurtains = useCallback(
     (openingId: string) => {
@@ -140,12 +174,13 @@ export default function App() {
     [multiplayer],
   );
 
-  const handleToggleCrouch = useCallback(() => {
-    setIsCrouching((prev) => !prev);
-  }, []);
+  const isShutIn =
+    (insideCompartment === 'sofa-left' && !openSofaDrawers.left) ||
+    (insideCompartment === 'sofa-right' && !openSofaDrawers.right) ||
+    (insideCompartment === 'table-left' && !openTableDrawers.left) ||
+    (insideCompartment === 'table-right' && !openTableDrawers.right);
 
   const handleRespawn = useCallback(() => {
-    setIsCrouching(false);
     setRespawnNonce((n) => n + 1);
   }, []);
 
@@ -155,28 +190,27 @@ export default function App() {
         return;
       }
       const key = e.key.toLowerCase();
-      if (key === '1') setCharacterId('mint');
-      else if (key === '2') setCharacterId('pink');
-      else if (e.code === 'Tab') {
-        e.preventDefault();
-        setCharacterId((prev) => (prev === 'mint' ? 'pink' : 'mint'));
-      } else if (key === 'e' && interactTarget) {
-        if (interactTarget.kind === 'christmas-tree') {
-          handleToggleChristmasTreeLights();
+      if (key === 'e' && interactTarget) {
+        if (interactTarget.kind === 'light') {
+          handleToggleLight(interactTarget.itemId);
+        } else if (interactTarget.kind === 'light-switch') {
+          handleFlipLightSwitch();
         } else if (interactTarget.kind === 'curtains') {
           handleToggleCurtains(interactTarget.openingId);
         } else if (interactTarget.kind === 'drawer') {
           handleToggleDrawer(interactTarget.drawerId);
+        } else if (interactTarget.kind === 'cushion') {
+          const { cushionId } = interactTarget;
+          setCushionBounce((prev) => ({ nonce: prev.nonce + 1, cushionId }));
         }
-      } else if (key === 'c') handleToggleCrouch();
-      else if (key === 'r') handleRespawn();
+      } else if (key === 'r') handleRespawn();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     handleRespawn,
-    handleToggleCrouch,
-    handleToggleChristmasTreeLights,
+    handleToggleLight,
+    handleFlipLightSwitch,
     handleToggleCurtains,
     handleToggleDrawer,
     interactTarget,
@@ -194,24 +228,26 @@ export default function App() {
     <div className="explorer-shell">
       <ExploreCanvas
         manifest={manifest}
-        characterId={characterId}
+        characterId={multiplayer.characterId}
         playerName={multiplayer.playerName}
-        isCrouching={isCrouching}
         respawnNonce={respawnNonce}
         closedCurtains={closedCurtains}
         openSofaDrawers={openSofaDrawers}
         openTableDrawers={openTableDrawers}
+        cushionBounce={cushionBounce}
         remotePeerIds={multiplayer.remotePeerIds}
         remotePosesRef={multiplayer.remotePosesRef}
         onInteractTargetChange={setInteractTarget}
+        onCompartmentChange={setInsideCompartment}
         onLocalPoseUpdate={multiplayer.publishLocalPose}
       />
       <ExploreHud
         interactTarget={interactTarget}
-        christmasTreeLightsOn={christmasTreeLightsOn}
+        lightsOn={effectiveLightsOn}
         closedCurtains={closedCurtains}
         openSofaDrawers={openSofaDrawers}
         openTableDrawers={openTableDrawers}
+        isShutIn={isShutIn}
         multiplayer={multiplayer}
       />
     </div>
