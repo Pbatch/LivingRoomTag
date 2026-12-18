@@ -1,15 +1,31 @@
 # Living Room Tag
 
-An online multiplayer camouflage/tag game set in a digital twin of a real living room. Players control a toy-scale (~0.5 m) chameleon humanoid that climbs furniture, freezes in poses, and camouflages against surfaces.
+An online 2-player (and solo vs. bot) hide-and-seek tag game set in a digital twin of a real living room (`5.03 × 3.08 × 2.38 m`). Players control toy-scale (~16 cm) potted-plant characters that run, jump, slide, crouch, and climb across interactive furniture.
 
-Split out of the `Render` repo, which keeps the design work: the Python/Modal reconstruction pipeline and the room editor (`viewer/`). This repo contains only the game.
+![Living Room Tag gameplay](assets/gameplay.png)
 
-## Layout
-* **`game/`**: Vite + React Three Fiber game (port `5174`).
-  * `src/components/`: chameleon controller, camouflage, HUD, remote players.
-  * `src/multiplayer/`: serverless WebRTC P2P via `trystero` (`?room=<code>` invite links).
-  * `public/`: room snapshot (`scene.json`, `models/*.glb`, `textures/`) exported from the Render design repo.
-* **`packages/scene-shared/`** (`@render/scene-shared`): Three.js scene components (`RoomShell`, `CurtainAssembly`, `SceneItemModel`, `SceneLighting`, `useSceneManifest`) and `SceneManifest` types.
+## Gameplay
+
+* **2-Player Online or Play vs. Bot:** Click **Play vs Bot** for a single-player match against an AI opponent, or **Challenge a friend** / **Join Room** for serverless 2-player WebRTC matches via `?room=<code>` invite links.
+* **Lights-Out Tag Loop:** Each turn starts in the dark with players placed on opposite sides of the room (floor corners and elevated perches) and a 10-second hiding countdown while the chaser is blindfolded. Both players start with 60 seconds; during the chase, the chaser's clock drains (`-1s/s`) and adds to the hider's (`+1s/s`).
+* **Auto-Tag & Replays:** Closing in with clear line-of-sight auto-tags the hider (blocked while shut inside a closed drawer). Every catch switches all lights on and plays a 3-second replay from the opponent's perspective before swapping roles. When the chaser's clock reaches `0s`, the hider wins.
+* **Interactive Room:**
+  * **Lights & Curtains:** Switch lamps, Christmas tree lights, and curtains, or jump from the sofa back to flip the wall switch for the ceiling lights.
+  * **Hiding Spots:** Open and climb inside sofa and coffee-table drawers, open the slatted wooden side-table box, crouch under the coffee table, or slip into the gap behind the sofa bed.
+  * **Traversal & Secrets:** Bounce off blue cushions onto the coffee table, boost straight up off striped cushions, catch ledges onto shelves, climb the Christmas tree's tiered platforms, and scoop birdseed from the coffee table to feed the pigeon for a ride to the top of the tree.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `WASD` | Move |
+| `J` / `L` | Turn camera |
+| `Space` | Jump (automatically catches low ledges) |
+| `K` | Crouch |
+| `Space + K` | Slide |
+| `E` | Interact (lights, wall switch, curtains, drawers, wooden box, bounce cushions, birdseed, pigeon) |
+| `R` | Respawn *(solo / lobby)* |
+| `T` | Toggle ceiling lights *(solo / lobby)* |
 
 ## Quick Start
 ```bash
@@ -17,35 +33,13 @@ npm install
 npm run dev        # http://localhost:5174
 ```
 
-## Controls
-Move & jump to climb furniture · `E` camouflage (`Solid` / `Mottled` / `Striped`) · `1`–`4` freeze poses · `V` free-cam inspect.
-
-## Updating the Room
-The room is a static snapshot. After changing the layout or assets in the Render repo, re-sync:
-```bash
-rsync -a --exclude '*.ply' ../Render/viewer/public/ game/public/
-```
-If the `SceneManifest` schema changed, copy `packages/scene-shared/` across too.
-
-## Deploy (GitHub Pages)
-`.github/workflows/deploy-pages.yml` builds the game and publishes `game/dist` on every push to `main`. The build uses a relative base (`base: './'`), and asset paths in `scene.json` are resolved at runtime with `assetUrl()` from `@render/scene-shared`, so it works at `https://<user>.github.io/<repo>/` without editing `scene.json`. One-time setup: push the repo to GitHub, then set **Settings → Pages → Source: GitHub Actions**.
-
-When adding new hardcoded asset paths in code, wrap them in `assetUrl('/textures/...')` instead of using bare `/...` paths.
-
-## Multiplayer TURN relay
-Players connect peer-to-peer over WebRTC. On some networks (mobile data/CGNAT, strict office or school firewalls) a direct link is impossible and traffic must go through a TURN relay. Configure one with build-time env vars:
-
-| Env var (local `game/.env.local`) | GitHub Actions secret |
-| --- | --- |
-| `VITE_TURN_URLS` (comma-separated `turn:`/`turns:` URLs) | `TURN_URLS` |
-| `VITE_TURN_USERNAME` | `TURN_USERNAME` |
-| `VITE_TURN_CREDENTIAL` | `TURN_CREDENTIAL` |
-
-These values end up in the public JS bundle, so use a TURN plan with a usage cap (e.g. Metered's free tier). Without them the game still works whenever a direct connection is possible.
-
-## Checks
-```bash
-npm run tsc
-npm run lint
-npm run build
-```
+## Layout
+* **`game/`**: Vite + React Three Fiber game (port `5174`).
+  * `src/components/`: character controller, potted-plant characters, HUD, bot AI (`TagBot`), end-of-round replay, pigeon flight, remote players.
+  * `src/tag/`: match state, clocks, spawns, and role-swap rules.
+  * `src/interactions/` & `src/room/`: room interactables (lights, curtains, drawers, cushions, wooden box, birdseed, pigeon) and synced room state.
+  * `src/collision/`, `src/camera/`, `src/character/`, `src/scene/`: BVH mesh collision, follow camera, pose state, and item transforms.
+  * `src/multiplayer/`: serverless WebRTC P2P via `trystero` (`?room=<code>` invite links, 2-player rooms, synced room & tag state).
+  * `public/`: room snapshot (`scene.json`, `models/*.glb`, `textures/`).
+* **`packages/scene-shared/`** (`@render/scene-shared`): Three.js scene components (`RoomShell`, `CurtainAssembly`, `FurnitureCompartments`, `SceneItemModel`, `SceneLighting`, `useSceneManifest`) and `SceneManifest` types.
+* **`assets/`**: README media (`gameplay.png`).

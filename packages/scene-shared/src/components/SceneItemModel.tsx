@@ -1,7 +1,7 @@
-import { Suspense, useEffect, useMemo } from 'react';
-import { SplatMesh } from '@sparkjsdev/spark';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ItemLightConfig, SceneItem, Vec3 } from '../types/scene';
 
 const SPLAT_EXTENSIONS = ['.ply', '.spz', '.splat', '.ksplat'];
@@ -12,20 +12,147 @@ export function isSplatUrl(url?: string): boolean {
   return SPLAT_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
-export function LoadedGltfModel({ url }: { url: string }) {
-  const { scene } = useGLTF(url);
-  const cloned = useMemo(() => {
-    const copy = scene.clone(true);
+function buildMergedGltfGroup(
+  scene: THREE.Object3D,
+  castShadow: boolean,
+): { group: THREE.Object3D; disposableGeos: THREE.BufferGeometry[] } {
+  const copy = scene.clone(true);
+  copy.updateMatrixWorld(true);
+
+  const meshes: THREE.Mesh[] = [];
+  let canMerge = true;
+  copy.traverse((child) => {
+    if (child instanceof THREE.SkinnedMesh || child instanceof THREE.InstancedMesh) {
+      canMerge = false;
+      return;
+    }
+    if (child instanceof THREE.Mesh) {
+      if (Array.isArray(child.material) || child.morphTargetInfluences) {
+        canMerge = false;
+        return;
+      }
+      meshes.push(child);
+    }
+  });
+
+  if (!canMerge || meshes.length <= 1) {
     copy.traverse((child) => {
       if (child instanceof THREE.Mesh) {
-        child.castShadow = true;
+        child.castShadow = castShadow;
         child.receiveShadow = true;
       }
     });
-    return copy;
-  }, [scene]);
+    return { group: copy, disposableGeos: [] };
+  }
 
-  return <primitive object={cloned} />;
+  const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const mesh of meshes) {
+    const mat = mesh.material as THREE.Material;
+    const list = byMaterial.get(mat);
+    if (list) list.push(mesh);
+    else byMaterial.set(mat, [mesh]);
+  }
+
+  // Nothing shares a material, so merging wouldn't reduce draw calls
+  if (byMaterial.size === meshes.length) {
+    for (const mesh of meshes) {
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+    }
+    return { group: copy, disposableGeos: [] };
+  }
+
+  const root = new THREE.Group();
+  const disposableGeos: THREE.BufferGeometry[] = [];
+
+  for (const [material, groupMeshes] of byMaterial) {
+    if (groupMeshes.length === 1) {
+      const src = groupMeshes[0];
+      const geo = src.geometry.clone();
+      geo.applyMatrix4(src.matrixWorld);
+      disposableGeos.push(geo);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      continue;
+    }
+
+    // Keep only attributes common to all geometries in this material bucket
+    const commonAttrs = new Set(Object.keys(groupMeshes[0].geometry.attributes));
+    for (let i = 1; i < groupMeshes.length; i += 1) {
+      const attrs = groupMeshes[i].geometry.attributes;
+      for (const name of commonAttrs) {
+        if (!(name in attrs)) commonAttrs.delete(name);
+      }
+    }
+
+    const parts: THREE.BufferGeometry[] = [];
+    for (const src of groupMeshes) {
+      const base = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry.clone();
+      for (const name of Object.keys(base.attributes)) {
+        if (!commonAttrs.has(name)) base.deleteAttribute(name);
+      }
+      base.applyMatrix4(src.matrixWorld);
+      parts.push(base);
+    }
+
+    const merged = mergeGeometries(parts, false);
+    for (const part of parts) part.dispose();
+
+    if (merged) {
+      disposableGeos.push(merged);
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    } else {
+      // Fallback: if merge fails unexpectedly, keep original unmerged meshes
+      for (const src of groupMeshes) {
+        src.castShadow = castShadow;
+        src.receiveShadow = true;
+      }
+      for (const geo of disposableGeos) geo.dispose();
+      return { group: copy, disposableGeos: [] };
+    }
+  }
+
+  return { group: root, disposableGeos };
+}
+
+export function LoadedGltfModel({
+  url,
+  castShadow = true,
+  mergeStaticMeshes = false,
+}: {
+  url: string;
+  castShadow?: boolean;
+  mergeStaticMeshes?: boolean;
+}) {
+  const { scene } = useGLTF(url);
+  const { group, disposableGeos } = useMemo(() => {
+    if (mergeStaticMeshes) {
+      return buildMergedGltfGroup(scene, castShadow);
+    }
+    const copy = scene.clone(true);
+    copy.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.castShadow = castShadow;
+        child.receiveShadow = true;
+      }
+    });
+    return { group: copy, disposableGeos: [] as THREE.BufferGeometry[] };
+  }, [scene, castShadow, mergeStaticMeshes]);
+
+  useEffect(() => {
+    return () => {
+      for (const geo of disposableGeos) {
+        geo.dispose();
+      }
+    };
+  }, [disposableGeos]);
+
+  return <primitive object={group} />;
 }
 
 export function AttachedLampLight({ light }: { light: ItemLightConfig }) {
@@ -60,16 +187,14 @@ export function AttachedLampLight({ light }: { light: ItemLightConfig }) {
   );
 }
 
+const LazySplatModel = lazy(() => import('./LoadedSplatModelInner'));
+
 export function LoadedSplatModel({ url }: { url: string }) {
-  const splatMesh = useMemo(() => new SplatMesh({ url }), [url]);
-
-  useEffect(() => {
-    return () => {
-      splatMesh.dispose();
-    };
-  }, [splatMesh]);
-
-  return <primitive object={splatMesh} />;
+  return (
+    <Suspense fallback={null}>
+      <LazySplatModel url={url} />
+    </Suspense>
+  );
 }
 
 export function PlaceholderMesh({

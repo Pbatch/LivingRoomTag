@@ -1,188 +1,156 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSceneManifest } from '@render/scene-shared';
-import type { DrawerId, InteractTarget } from './components/ChameleonController';
-import { ExploreCanvas } from './components/ExploreCanvas';
-import { ExploreHud } from './components/ExploreHud';
-import type { SharedRoomState } from './multiplayer/types';
+import { GameCanvas } from './components/GameCanvas';
+import { GameHud } from './components/GameHud';
+import {
+  buildRoomInteractables,
+  type CushionBounceKind,
+  type DrawerId,
+  type Interactable,
+} from './interactions/interactables';
+import type { PlayerPosePacket, SharedRoomState } from './multiplayer/types';
 import { useMultiplayerRoom } from './multiplayer/useMultiplayerRoom';
-
-/** The Christmas tree starts dark; every other light starts as scene.json sets it. */
-const INITIAL_LIGHTS_ON: Record<string, boolean> = { 'christmas-tree': false };
+import { INITIAL_SHARED_ROOM_STATE, useRoomState } from './room/useRoomState';
+import type { TagGameState } from './tag/tagGame';
+import { INITIAL_TAG_GAME_STATE, useTagMatch } from './tag/useTagMatch';
 
 export default function App() {
   const { manifest, setManifest, error } = useSceneManifest('/scene.json');
-  const [interactTarget, setInteractTarget] = useState<InteractTarget | null>(null);
+  const [activeInteractKey, setActiveInteractKey] = useState<string | null>(null);
   const [insideCompartment, setInsideCompartment] = useState<DrawerId | null>(null);
-  // Toggled lights by item id; anything absent uses scene.json's `light.enabled`
-  const [lightsOn, setLightsOn] = useState<Record<string, boolean>>(INITIAL_LIGHTS_ON);
-  const [closedCurtains, setClosedCurtains] = useState<Record<string, boolean>>({});
-  const [openSofaDrawers, setOpenSofaDrawers] = useState<{ left: boolean; right: boolean }>({
-    left: false,
-    right: false,
-  });
-  const [openTableDrawers, setOpenTableDrawers] = useState<{ left: boolean; right: boolean }>({
-    left: false,
-    right: false,
-  });
   const [respawnNonce, setRespawnNonce] = useState(0);
   const [cushionBounce, setCushionBounce] = useState<{
     nonce: number;
     cushionId: string | null;
-  }>({ nonce: 0, cushionId: null });
+    kind: CushionBounceKind;
+  }>({ nonce: 0, cushionId: null, kind: 'table' });
+  /** Local inventory: a scoop of birdseed from the tub, fed to the pigeon for a ride. */
+  const [hasBirdseed, setHasBirdseed] = useState(false);
+  const [pigeonFlightNonce, setPigeonFlightNonce] = useState(0);
 
-  const roomStateRef = useRef<SharedRoomState>({
-    lightsOn,
-    closedCurtains,
-    openSofaDrawers,
-    openTableDrawers,
-  });
-  roomStateRef.current = {
-    lightsOn,
-    closedCurtains,
-    openSofaDrawers,
-    openTableDrawers,
-  };
-
-  const initialSharedRoomState = useMemo<SharedRoomState>(
-    () => ({
-      lightsOn: INITIAL_LIGHTS_ON,
-      closedCurtains: {},
-      openSofaDrawers: { left: false, right: false },
-      openTableDrawers: { left: false, right: false },
-    }),
-    [],
-  );
+  const localPoseRef = useRef<PlayerPosePacket | null>(null);
+  const remoteRoomStateRef = useRef<(nextState: SharedRoomState) => void>(() => {});
+  const remoteTagStateRef = useRef<(nextState: TagGameState) => void>(() => {});
+  const resetLightsRef = useRef<() => void>(() => {});
 
   const handleRemoteRoomState = useCallback((nextState: SharedRoomState) => {
-    setLightsOn(nextState.lightsOn ?? INITIAL_LIGHTS_ON);
-    setClosedCurtains(nextState.closedCurtains ?? {});
-    setOpenSofaDrawers({
-      left: Boolean(nextState.openSofaDrawers?.left),
-      right: Boolean(nextState.openSofaDrawers?.right),
-    });
-    setOpenTableDrawers({
-      left: Boolean(nextState.openTableDrawers?.left),
-      right: Boolean(nextState.openTableDrawers?.right),
-    });
+    remoteRoomStateRef.current(nextState);
+  }, []);
+  const handleRemoteTagState = useCallback((nextState: TagGameState) => {
+    remoteTagStateRef.current(nextState);
   }, []);
 
   const multiplayer = useMultiplayerRoom({
-    initialRoomState: initialSharedRoomState,
+    initialRoomState: INITIAL_SHARED_ROOM_STATE,
     onRemoteRoomState: handleRemoteRoomState,
+    initialTagState: INITIAL_TAG_GAME_STATE,
+    onRemoteTagState: handleRemoteTagState,
   });
 
-  // Keep the manifest's item lights synced with the shared on/off state
-  const isManifestLoaded = manifest !== null;
-  useEffect(() => {
-    if (!isManifestLoaded) return;
-    setManifest((prev) => {
-      if (!prev) return prev;
-      const needsUpdate = prev.items.some(
-        (item) =>
-          item.light && item.id in lightsOn && item.light.enabled !== lightsOn[item.id],
-      );
-      if (!needsUpdate) return prev;
-      return {
-        ...prev,
-        items: prev.items.map((item) =>
-          item.light && item.id in lightsOn && item.light.enabled !== lightsOn[item.id]
-            ? { ...item, light: { ...item.light, enabled: lightsOn[item.id] } }
-            : item,
-        ),
-      };
-    });
-  }, [isManifestLoaded, lightsOn, setManifest]);
+  const handleResetLights = useCallback(() => {
+    resetLightsRef.current();
+  }, []);
+  const handleTurnStart = useCallback(() => {
+    setHasBirdseed(false);
+  }, []);
 
-  // Effective on/off for every item with a light (for HUD prompts)
-  const effectiveLightsOn = useMemo<Record<string, boolean>>(() => {
-    const result: Record<string, boolean> = {};
-    for (const item of manifest?.items ?? []) {
-      if (item.light) result[item.id] = lightsOn[item.id] ?? item.light.enabled;
-    }
-    return result;
-  }, [manifest, lightsOn]);
-  const effectiveLightsOnRef = useRef(effectiveLightsOn);
-  effectiveLightsOnRef.current = effectiveLightsOn;
+  const match = useTagMatch({
+    multiplayer,
+    localPoseRef,
+    onResetLights: handleResetLights,
+    onTurnStart: handleTurnStart,
+  });
 
-  const handleToggleLight = useCallback(
-    (itemId: string) => {
-      const nextLights = {
-        ...roomStateRef.current.lightsOn,
-        [itemId]: !effectiveLightsOnRef.current[itemId],
-      };
-      setLightsOn(nextLights);
-      multiplayer.broadcastRoomState({
-        ...roomStateRef.current,
-        lightsOn: nextLights,
-      });
+  const room = useRoomState({
+    manifest,
+    setManifest,
+    tagPhase: match.tagGame.phase,
+    insideCompartment,
+    broadcastRoomState: multiplayer.broadcastRoomState,
+  });
+
+  remoteRoomStateRef.current = room.applyRemoteRoomState;
+  remoteTagStateRef.current = match.applyRemoteTagState;
+  resetLightsRef.current = room.resetLights;
+
+  const handleLocalPoseUpdate = useCallback(
+    (pose: PlayerPosePacket) => {
+      localPoseRef.current = pose;
+      multiplayer.publishLocalPose(pose);
     },
     [multiplayer],
   );
-
-  // The wall switch flips one of the ceiling lights, picked at random
-  const handleFlipLightSwitch = useCallback(() => {
-    const ceilingLightIds = Object.keys(effectiveLightsOnRef.current).filter((id) =>
-      id.startsWith('ceiling-light'),
-    );
-    if (ceilingLightIds.length === 0) return;
-    const pick = ceilingLightIds[Math.floor(Math.random() * ceilingLightIds.length)];
-    handleToggleLight(pick);
-  }, [handleToggleLight]);
-
-  const handleToggleCurtains = useCallback(
-    (openingId: string) => {
-      const nextCurtains = {
-        ...roomStateRef.current.closedCurtains,
-        [openingId]: !roomStateRef.current.closedCurtains[openingId],
-      };
-      setClosedCurtains(nextCurtains);
-      multiplayer.broadcastRoomState({
-        ...roomStateRef.current,
-        closedCurtains: nextCurtains,
-      });
-    },
-    [multiplayer],
-  );
-
-  const handleToggleDrawer = useCallback(
-    (drawerId: DrawerId) => {
-      if (drawerId === 'sofa-left' || drawerId === 'sofa-right') {
-        const side = drawerId === 'sofa-left' ? 'left' : 'right';
-        const nextDrawers = {
-          ...roomStateRef.current.openSofaDrawers,
-          [side]: !roomStateRef.current.openSofaDrawers[side],
-        };
-        setOpenSofaDrawers(nextDrawers);
-        multiplayer.broadcastRoomState({
-          ...roomStateRef.current,
-          openSofaDrawers: nextDrawers,
-        });
-      } else {
-        const side = drawerId === 'table-left' ? 'left' : 'right';
-        const prevTable = roomStateRef.current.openTableDrawers ?? { left: false, right: false };
-        const nextDrawers = {
-          ...prevTable,
-          [side]: !prevTable[side],
-        };
-        setOpenTableDrawers(nextDrawers);
-        multiplayer.broadcastRoomState({
-          ...roomStateRef.current,
-          openTableDrawers: nextDrawers,
-        });
-      }
-    },
-    [multiplayer],
-  );
-
-  const isShutIn =
-    (insideCompartment === 'sofa-left' && !openSofaDrawers.left) ||
-    (insideCompartment === 'sofa-right' && !openSofaDrawers.right) ||
-    (insideCompartment === 'table-left' && !openTableDrawers.left) ||
-    (insideCompartment === 'table-right' && !openTableDrawers.right);
 
   const handleRespawn = useCallback(() => {
     setRespawnNonce((n) => n + 1);
   }, []);
+
+  const handleCushionBounce = useCallback((cushionId: string, kind: CushionBounceKind) => {
+    setCushionBounce((prev) => ({ nonce: prev.nonce + 1, cushionId, kind }));
+  }, []);
+
+  const handleScoopBirdseed = useCallback(() => {
+    setHasBirdseed(true);
+  }, []);
+
+  const handleFeedPigeon = useCallback(() => {
+    setHasBirdseed(false);
+    setPigeonFlightNonce((n) => n + 1);
+  }, []);
+
+  const {
+    roomState,
+    effectiveLightsOn,
+    toggleLight,
+    flipLightSwitch,
+    toggleCeilingLights,
+    toggleCurtains,
+    toggleSideTableLid,
+    toggleDrawer,
+  } = room;
+
+  const interactables = useMemo<Interactable[]>(() => {
+    if (!manifest) return [];
+    return buildRoomInteractables({
+      manifest,
+      lightsOn: effectiveLightsOn,
+      closedCurtains: roomState.closedCurtains,
+      openSofaDrawers: roomState.openSofaDrawers,
+      openTableDrawers: roomState.openTableDrawers,
+      sideTableLidOpen: roomState.sideTableLidOpen,
+      hasBirdseed,
+      actions: {
+        onToggleLight: toggleLight,
+        onFlipLightSwitch: flipLightSwitch,
+        onToggleCurtains: toggleCurtains,
+        onToggleDrawer: toggleDrawer,
+        onToggleSideTableLid: toggleSideTableLid,
+        onCushionBounce: handleCushionBounce,
+        onScoopBirdseed: handleScoopBirdseed,
+        onFeedPigeon: handleFeedPigeon,
+      },
+    });
+  }, [
+    manifest,
+    effectiveLightsOn,
+    roomState.closedCurtains,
+    roomState.openSofaDrawers,
+    roomState.openTableDrawers,
+    roomState.sideTableLidOpen,
+    hasBirdseed,
+    toggleLight,
+    flipLightSwitch,
+    toggleCurtains,
+    toggleDrawer,
+    toggleSideTableLid,
+    handleCushionBounce,
+    handleScoopBirdseed,
+    handleFeedPigeon,
+  ]);
+
+  const activeInteractable = activeInteractKey
+    ? (interactables.find((item) => item.key === activeInteractKey) ?? null)
+    : null;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -190,65 +158,65 @@ export default function App() {
         return;
       }
       const key = e.key.toLowerCase();
-      if (key === 'e' && interactTarget) {
-        if (interactTarget.kind === 'light') {
-          handleToggleLight(interactTarget.itemId);
-        } else if (interactTarget.kind === 'light-switch') {
-          handleFlipLightSwitch();
-        } else if (interactTarget.kind === 'curtains') {
-          handleToggleCurtains(interactTarget.openingId);
-        } else if (interactTarget.kind === 'drawer') {
-          handleToggleDrawer(interactTarget.drawerId);
-        } else if (interactTarget.kind === 'cushion') {
-          const { cushionId } = interactTarget;
-          setCushionBounce((prev) => ({ nonce: prev.nonce + 1, cushionId }));
-        }
-      } else if (key === 'r') handleRespawn();
+      if (key === 'e' && activeInteractable?.onInteract) {
+        activeInteractable.onInteract();
+      } else if (key === 'r' && match.tagGameRef.current.phase === 'lobby') handleRespawn();
+      else if (key === 't' && match.tagGameRef.current.phase === 'lobby') toggleCeilingLights();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    handleRespawn,
-    handleToggleLight,
-    handleFlipLightSwitch,
-    handleToggleCurtains,
-    handleToggleDrawer,
-    interactTarget,
-  ]);
+  }, [handleRespawn, toggleCeilingLights, activeInteractable, match.tagGameRef]);
 
   if (error) {
     return <div className="status-screen">Error loading scene: {error}</div>;
   }
 
-  if (!manifest) {
+  if (!manifest || !room.lightsApplied) {
     return <div className="status-screen">Loading living room...</div>;
   }
 
   return (
     <div className="explorer-shell">
-      <ExploreCanvas
+      <GameCanvas
         manifest={manifest}
         characterId={multiplayer.characterId}
         playerName={multiplayer.playerName}
         respawnNonce={respawnNonce}
-        closedCurtains={closedCurtains}
-        openSofaDrawers={openSofaDrawers}
-        openTableDrawers={openTableDrawers}
+        teleportTarget={match.teleportTarget}
+        movementLocked={match.movementLocked}
+        freezeFrame={match.freezeFrame}
+        tagPhase={match.tagGame.phase}
+        localRole={match.localRole}
+        localPoseRef={localPoseRef}
+        replayNonce={match.replayNonce}
+        onReplayPlayingChange={match.setReplayPlaying}
+        isShutIn={room.isShutIn}
+        tagTargetPeerId={match.tagTargetPeerId}
+        hideRemoteNameTags={match.hideRemoteNameTags}
+        onCatchHider={match.handleCatchHider}
+        botConfig={match.botConfig}
+        closedCurtains={roomState.closedCurtains}
+        openSofaDrawers={roomState.openSofaDrawers}
+        openTableDrawers={roomState.openTableDrawers}
+        sideTableLidOpen={roomState.sideTableLidOpen}
         cushionBounce={cushionBounce}
-        remotePeerIds={multiplayer.remotePeerIds}
-        remotePosesRef={multiplayer.remotePosesRef}
-        onInteractTargetChange={setInteractTarget}
+        pigeonFlightNonce={pigeonFlightNonce}
+        interactables={interactables}
+        remotePeerIds={match.remotePeerIds}
+        remotePosesRef={match.remotePosesRef}
+        onInteractKeyChange={setActiveInteractKey}
         onCompartmentChange={setInsideCompartment}
-        onLocalPoseUpdate={multiplayer.publishLocalPose}
+        onLocalPoseUpdate={handleLocalPoseUpdate}
       />
-      <ExploreHud
-        interactTarget={interactTarget}
-        lightsOn={effectiveLightsOn}
-        closedCurtains={closedCurtains}
-        openSofaDrawers={openSofaDrawers}
-        openTableDrawers={openTableDrawers}
-        isShutIn={isShutIn}
+      <GameHud
+        interactPrompt={activeInteractable?.prompt ?? null}
+        isShutIn={room.isShutIn}
+        hasBirdseed={hasBirdseed}
         multiplayer={multiplayer}
+        tagHud={match.tagHud}
+        botMode={match.botMode}
+        onStartBotMode={match.startBotMode}
+        onExitBotMode={match.exitBotMode}
       />
     </div>
   );

@@ -46,8 +46,8 @@ function buildPleatedCurtainGeometry({
   seedOffset,
   deepPencilPleat,
 }: CurtainPanelGeometryParams): THREE.BufferGeometry {
-  const segU = 96;
-  const segV = 40;
+  const segU = 48;
+  const segV = 12;
   const numVerts = (segU + 1) * (segV + 1);
 
   const positions = new Float32Array(numVerts * 3);
@@ -185,7 +185,7 @@ function TexturedCurtainPanel({
   const loaded = useTexture(textureUrls);
 
   useEffect(() => {
-    const maxAnisotropy = Math.min(gl.capabilities.getMaxAnisotropy(), 16);
+    const maxAnisotropy = Math.min(gl.capabilities.getMaxAnisotropy(), 4);
     for (const [key, tex] of Object.entries(loaded)) {
       if (!(tex instanceof THREE.Texture)) continue;
       tex.wrapS = THREE.RepeatWrapping;
@@ -201,7 +201,7 @@ function TexturedCurtainPanel({
   return (
     <group>
       {/* Front patterned cotton-linen fabric facing into the room */}
-      <mesh geometry={geometry} castShadow receiveShadow userData={{ nonCollidable: true }}>
+      <mesh geometry={geometry} receiveShadow userData={{ nonCollidable: true }}>
         <meshStandardMaterial
           color={color}
           map={loaded.map}
@@ -237,7 +237,7 @@ function SolidCurtainPanel({
 }) {
   return (
     <group>
-      <mesh geometry={geometry} castShadow receiveShadow userData={{ nonCollidable: true }}>
+      <mesh geometry={geometry} receiveShadow userData={{ nonCollidable: true }}>
         <meshStandardMaterial color={color} roughness={0.9} side={THREE.FrontSide} />
       </mesh>
       <mesh geometry={geometry} position={[0, 0, -0.004]} receiveShadow userData={{ nonCollidable: true }}>
@@ -274,6 +274,7 @@ function SingleCurtainPanel({
 }: SingleCurtainProps) {
   const panelGroupRef = useRef<THREE.Group>(null);
   const progressRef = useRef(closed ? 1 : 0);
+  const appliedRef = useRef(-1);
 
   const panelWidth = curtains.panelWidth ?? 0.36;
   const outerOverhang = trackOuterOverhang ?? curtains.outerOverhang ?? 0.2;
@@ -326,12 +327,14 @@ function SingleCurtainPanel({
     if (!group) return;
     const target = closed ? 1 : 0;
     const diff = target - progressRef.current;
+    if (diff === 0 && appliedRef.current === target) return;
     if (Math.abs(diff) < 0.0005) {
       progressRef.current = target;
     } else {
       progressRef.current += diff * (1 - Math.exp(-6.5 * Math.min(delta, 0.05)));
     }
     const p = progressRef.current;
+    appliedRef.current = p;
     const currentWidth = THREE.MathUtils.lerp(panelWidth, closedWidth, p);
     const scaleX = currentWidth / panelWidth;
     const centerX = side === 'left' ? outerEdgeX + currentWidth / 2 : outerEdgeX - currentWidth / 2;

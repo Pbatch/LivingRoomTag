@@ -1,16 +1,8 @@
+import type { ActorPose } from '../character/actorPose';
 import type { PlayableCharacterId } from '../components/PlantCharacter';
 
-export interface PlayerPosePacket {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  speed: number;
-  vy: number;
-  shadowDrop: number;
-  grounded: boolean;
-  crouching: boolean;
-  sliding: boolean;
+export interface PlayerPosePacket extends ActorPose {
+  inClosedCompartment?: boolean;
   characterId: PlayableCharacterId;
   name: string;
 }
@@ -27,6 +19,7 @@ export interface SharedRoomState {
     left: boolean;
     right: boolean;
   };
+  sideTableLidOpen?: boolean;
 }
 
 export interface RemotePlayerLiveState extends PlayerPosePacket {

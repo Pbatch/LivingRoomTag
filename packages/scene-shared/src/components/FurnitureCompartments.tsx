@@ -60,6 +60,8 @@ export const SOFA_DRAWER_DIMENSIONS = {
  * underside y ≈ 0.2015, front face at z ≈ 0.24 (in the drawers' PI-rotated frame).
  * The drawers rest on the bottom shelf (never below its underside) so a crouching character
  * fits under the table, and under a drawer pulled open.
+ * Closed, the fascia front sits flush with the shelf fronts (closedZ + boxDepth / 2 +
+ * fasciaThick = frontZ), leaving no lip to perch on; fully open lands at closedZ + slideDist.
  */
 export const COFFEE_TABLE_DRAWER_DIMENSIONS = {
   fasciaWidth: 0.345,
@@ -71,8 +73,8 @@ export const COFFEE_TABLE_DRAWER_DIMENSIONS = {
   wallThick: 0.014,
   floorThick: 0.012,
   baseY: 0.089,
-  closedZ: 0.068,
-  slideDist: 0.24,
+  closedZ: 0.052,
+  slideDist: 0.256,
   /** Table front face (shelf edge) in the drawers' frame. */
   frontZ: 0.24,
 } as const;
@@ -120,6 +122,7 @@ function SofaDrawerUnit({
 }) {
   const drawerRef = useRef<THREE.Group>(null);
   const progressRef = useRef(isOpen ? 1 : 0);
+  const appliedRef = useRef(-1);
 
   const {
     fasciaWidth,
@@ -141,11 +144,13 @@ function SofaDrawerUnit({
     if (!group) return;
     const target = isOpen ? 1 : 0;
     const diff = target - progressRef.current;
+    if (diff === 0 && appliedRef.current === target) return;
     if (Math.abs(diff) < 0.0005) {
       progressRef.current = target;
     } else {
       progressRef.current += diff * (1 - Math.exp(-7.5 * Math.min(delta, 0.05)));
     }
+    appliedRef.current = progressRef.current;
     group.position.z = closedZ + progressRef.current * slideDist;
     group.userData.openProgress = progressRef.current;
   });
@@ -377,6 +382,7 @@ function CoffeeTableDrawerUnit({
 }) {
   const drawerRef = useRef<THREE.Group>(null);
   const progressRef = useRef(isOpen ? 1 : 0);
+  const appliedRef = useRef(-1);
 
   const {
     fasciaWidth,
@@ -399,11 +405,13 @@ function CoffeeTableDrawerUnit({
     if (!group) return;
     const target = isOpen ? 1 : 0;
     const diff = target - progressRef.current;
+    if (diff === 0 && appliedRef.current === target) return;
     if (Math.abs(diff) < 0.0005) {
       progressRef.current = target;
     } else {
       progressRef.current += diff * (1 - Math.exp(-7.5 * Math.min(delta, 0.05)));
     }
+    appliedRef.current = progressRef.current;
     group.position.z = closedZ + progressRef.current * slideDist;
     group.userData.openProgress = progressRef.current;
   });

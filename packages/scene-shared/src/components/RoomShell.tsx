@@ -54,7 +54,7 @@ function TexturedFloor({ width, depth, material }: TexturedFloorProps) {
   const [tileW, tileD] = material.tileSizeMeters;
 
   useEffect(() => {
-    const maxAnisotropy = Math.min(gl.capabilities.getMaxAnisotropy(), 16);
+    const maxAnisotropy = Math.min(gl.capabilities.getMaxAnisotropy(), 8);
     const rotRad = (rotationDeg * Math.PI) / 180;
     const isQuarterTurn = Math.abs(rotationDeg % 180) === 90;
     const repeatX = isQuarterTurn ? width / tileD : width / tileW;
@@ -112,6 +112,39 @@ function SolidFloor({
   );
 }
 
+/** Shared materials for fixed-color architectural hardware & glazing (avoids ~60+ duplicate instances). */
+const SHARED_GLASS_MAT = new THREE.MeshStandardMaterial({
+  color: '#c9dfee',
+  transparent: true,
+  opacity: 0.26,
+  roughness: 0.08,
+  metalness: 0.1,
+  side: THREE.DoubleSide,
+});
+const SHARED_HANDLE_MAT = new THREE.MeshStandardMaterial({ color: '#f8f8f6', roughness: 0.25 });
+const SHARED_VENT_MAT = new THREE.MeshStandardMaterial({ color: '#ecebe6', roughness: 0.4 });
+const SHARED_GASKET_MAT = new THREE.MeshStandardMaterial({ color: '#2b2d30', roughness: 0.8 });
+const SHARED_TRACK_CAP_MAT = new THREE.MeshStandardMaterial({
+  color: '#d8dad5',
+  metalness: 0.4,
+  roughness: 0.35,
+});
+const SHARED_TRACK_BRACKET_MAT = new THREE.MeshStandardMaterial({
+  color: '#d9dbd6',
+  metalness: 0.45,
+  roughness: 0.35,
+});
+const SHARED_POLE_FINIAL_MAT = new THREE.MeshStandardMaterial({
+  color: '#a9adb2',
+  metalness: 0.8,
+  roughness: 0.28,
+});
+const SHARED_POLE_BRACKET_MAT = new THREE.MeshStandardMaterial({
+  color: '#a9adb2',
+  metalness: 0.75,
+  roughness: 0.35,
+});
+
 /** Map a world-axis opening center to the wall's local horizontal U axis (+U = right from inside) */
 function toWallLocalU(wall: WallSide, worldCenter: number): number {
   if (wall === 'front' || wall === 'left') {
@@ -144,22 +177,19 @@ function AluminiumTrack({
       </mesh>
       {/* End caps */}
       {[-trackLength / 2, trackLength / 2].map((ex) => (
-        <mesh key={ex} position={[ex, trackY, trackZ]}>
+        <mesh key={ex} position={[ex, trackY, trackZ]} material={SHARED_TRACK_CAP_MAT}>
           <boxGeometry args={[0.008, trackH + 0.004, trackD + 0.004]} />
-          <meshStandardMaterial color="#d8dad5" metalness={0.4} roughness={0.35} />
         </mesh>
       ))}
       {/* 57mm TopFix ceiling single-support brackets */}
       {bracketPositions.map((bx) => (
         <group key={bx} position={[bx, trackY + trackH / 2 + supportHeight / 2, trackZ]}>
-          <mesh>
+          <mesh material={SHARED_TRACK_BRACKET_MAT}>
             <boxGeometry args={[0.014, supportHeight, 0.014]} />
-            <meshStandardMaterial color="#d9dbd6" metalness={0.45} roughness={0.35} />
           </mesh>
           {/* Ceiling plate */}
-          <mesh position={[0, supportHeight / 2 - 0.003, 0]}>
+          <mesh position={[0, supportHeight / 2 - 0.003, 0]} material={SHARED_TRACK_BRACKET_MAT}>
             <boxGeometry args={[0.032, 0.006, 0.032]} />
-            <meshStandardMaterial color="#d9dbd6" metalness={0.45} roughness={0.35} />
           </mesh>
         </group>
       ))}
@@ -181,19 +211,24 @@ function CurtainPole({ width, height }: { width: number; height: number }) {
         <meshStandardMaterial color="#b9bcc0" metalness={0.75} roughness={0.32} />
       </mesh>
       {/* End finials */}
-      <mesh position={[-poleLength / 2, poleY, poleZ]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh
+        position={[-poleLength / 2, poleY, poleZ]}
+        rotation={[0, 0, Math.PI / 2]}
+        material={SHARED_POLE_FINIAL_MAT}
+      >
         <cylinderGeometry args={[0.017, 0.017, 0.014, 16]} />
-        <meshStandardMaterial color="#a9adb2" metalness={0.8} roughness={0.28} />
       </mesh>
-      <mesh position={[poleLength / 2, poleY, poleZ]} rotation={[0, 0, Math.PI / 2]}>
+      <mesh
+        position={[poleLength / 2, poleY, poleZ]}
+        rotation={[0, 0, Math.PI / 2]}
+        material={SHARED_POLE_FINIAL_MAT}
+      >
         <cylinderGeometry args={[0.017, 0.017, 0.014, 16]} />
-        <meshStandardMaterial color="#a9adb2" metalness={0.8} roughness={0.28} />
       </mesh>
       {/* Wall mounting brackets */}
       {[-bracketOffset, bracketOffset].map((bx) => (
-        <mesh key={bx} position={[bx, poleY, poleZ / 2]}>
+        <mesh key={bx} position={[bx, poleY, poleZ / 2]} material={SHARED_POLE_BRACKET_MAT}>
           <boxGeometry args={[0.016, 0.036, poleZ]} />
-          <meshStandardMaterial color="#a9adb2" metalness={0.75} roughness={0.35} />
         </mesh>
       ))}
     </group>
@@ -214,28 +249,26 @@ function RecessReveal({
   includeBottom?: boolean;
 }) {
   const thickness = 0.012;
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color, roughness: 0.92 }), [color]);
+  useEffect(() => () => mat.dispose(), [mat]);
   return (
     <group>
       {/* Left reveal jamb */}
-      <mesh position={[-width / 2 - thickness / 2, height / 2, -depth / 2]} receiveShadow>
+      <mesh position={[-width / 2 - thickness / 2, height / 2, -depth / 2]} material={mat} receiveShadow>
         <boxGeometry args={[thickness, height, depth]} />
-        <meshStandardMaterial color={color} roughness={0.92} />
       </mesh>
       {/* Right reveal jamb */}
-      <mesh position={[width / 2 + thickness / 2, height / 2, -depth / 2]} receiveShadow>
+      <mesh position={[width / 2 + thickness / 2, height / 2, -depth / 2]} material={mat} receiveShadow>
         <boxGeometry args={[thickness, height, depth]} />
-        <meshStandardMaterial color={color} roughness={0.92} />
       </mesh>
       {/* Top lintel soffit */}
-      <mesh position={[0, height + thickness / 2, -depth / 2]} receiveShadow>
+      <mesh position={[0, height + thickness / 2, -depth / 2]} material={mat} receiveShadow>
         <boxGeometry args={[width + thickness * 2, thickness, depth]} />
-        <meshStandardMaterial color={color} roughness={0.92} />
       </mesh>
       {/* Optional bottom reveal */}
       {includeBottom && (
-        <mesh position={[0, -thickness / 2, -depth / 2]} receiveShadow>
+        <mesh position={[0, -thickness / 2, -depth / 2]} material={mat} receiveShadow>
           <boxGeometry args={[width + thickness * 2, thickness, depth]} />
-          <meshStandardMaterial color={color} roughness={0.92} />
         </mesh>
       )}
     </group>
@@ -280,6 +313,21 @@ function WindowAssembly({
   const sillDepth = recessDepth + sillOverhang;
   const sillWidth = width + 0.06;
 
+  const frameMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.35 }),
+    [frameColor],
+  );
+  const sashMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.32 }),
+    [frameColor],
+  );
+  useEffect(() => {
+    return () => {
+      frameMat.dispose();
+      sashMat.dispose();
+    };
+  }, [frameMat, sashMat]);
+
   return (
     <group>
       {/* Plaster recess reveal */}
@@ -298,39 +346,33 @@ function WindowAssembly({
       {/* Outer uPVC window perimeter frame */}
       <group position={[0, 0, frameZ]}>
         {/* Top rail */}
-        <mesh position={[0, height - outerFrame / 2, 0]}>
+        <mesh position={[0, height - outerFrame / 2, 0]} material={frameMat}>
           <boxGeometry args={[width, outerFrame, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
         {/* Bottom rail */}
-        <mesh position={[0, outerFrame / 2, 0]}>
+        <mesh position={[0, outerFrame / 2, 0]} material={frameMat}>
           <boxGeometry args={[width, outerFrame, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
         {/* Left jamb */}
-        <mesh position={[-width / 2 + outerFrame / 2, height / 2, 0]}>
+        <mesh position={[-width / 2 + outerFrame / 2, height / 2, 0]} material={frameMat}>
           <boxGeometry args={[outerFrame, height, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
         {/* Right jamb */}
-        <mesh position={[width / 2 - outerFrame / 2, height / 2, 0]}>
+        <mesh position={[width / 2 - outerFrame / 2, height / 2, 0]} material={frameMat}>
           <boxGeometry args={[outerFrame, height, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
 
         {/* Horizontal transom bar across all bays */}
-        <mesh position={[0, transomY, 0]}>
+        <mesh position={[0, transomY, 0]} material={frameMat}>
           <boxGeometry args={[innerW, transomH, frameDepth * 0.92]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
 
         {/* Vertical mullions between bays */}
         {Array.from({ length: panels - 1 }, (_, i) => {
           const mx = -innerW / 2 + (i + 1) * bayW + (i + 0.5) * mullionW;
           return (
-            <mesh key={`mullion-${mx.toFixed(3)}`} position={[mx, height / 2, 0]}>
+            <mesh key={`mullion-${mx.toFixed(3)}`} position={[mx, height / 2, 0]} material={frameMat}>
               <boxGeometry args={[mullionW, innerH, frameDepth * 0.95]} />
-              <meshStandardMaterial color={frameColor} roughness={0.35} />
             </mesh>
           );
         })}
@@ -347,49 +389,27 @@ function WindowAssembly({
           return (
             <group key={`bay-${bx.toFixed(3)}`} position={[bx, 0, 0]}>
               {/* Subtle inner sash trim around upper pane */}
-              <mesh position={[0, upperCenterY + upperH / 2 - sashW / 2, 0.008]}>
+              <mesh position={[0, upperCenterY + upperH / 2 - sashW / 2, 0.008]} material={sashMat}>
                 <boxGeometry args={[bayW, sashW, frameDepth * 0.65]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
-              <mesh position={[0, upperCenterY - upperH / 2 + sashW / 2, 0.008]}>
+              <mesh position={[0, upperCenterY - upperH / 2 + sashW / 2, 0.008]} material={sashMat}>
                 <boxGeometry args={[bayW, sashW, frameDepth * 0.65]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
-              <mesh position={[-bayW / 2 + sashW / 2, upperCenterY, 0.008]}>
+              <mesh position={[-bayW / 2 + sashW / 2, upperCenterY, 0.008]} material={sashMat}>
                 <boxGeometry args={[sashW, upperH, frameDepth * 0.65]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
-              <mesh position={[bayW / 2 - sashW / 2, upperCenterY, 0.008]}>
+              <mesh position={[bayW / 2 - sashW / 2, upperCenterY, 0.008]} material={sashMat}>
                 <boxGeometry args={[sashW, upperH, frameDepth * 0.65]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
 
               {/* Upper glass pane */}
-              <mesh position={[0, upperCenterY, -0.005]}>
+              <mesh position={[0, upperCenterY, -0.005]} material={SHARED_GLASS_MAT}>
                 <planeGeometry args={[bayW - sashW * 2, upperH - sashW * 2]} />
-                <meshPhysicalMaterial
-                  color="#c9dfee"
-                  transparent
-                  opacity={0.26}
-                  roughness={0.08}
-                  metalness={0.1}
-                  reflectivity={0.85}
-                  side={THREE.DoubleSide}
-                />
               </mesh>
 
               {/* Lower glass pane */}
-              <mesh position={[0, lowerCenterY, -0.005]}>
+              <mesh position={[0, lowerCenterY, -0.005]} material={SHARED_GLASS_MAT}>
                 <planeGeometry args={[bayW - 0.02, lowerH - 0.02]} />
-                <meshPhysicalMaterial
-                  color="#c9dfee"
-                  transparent
-                  opacity={0.26}
-                  roughness={0.08}
-                  metalness={0.1}
-                  reflectivity={0.85}
-                  side={THREE.DoubleSide}
-                />
               </mesh>
 
               {/* Outer bay casement handles + top trickle vents */}
@@ -403,19 +423,19 @@ function WindowAssembly({
                       frameDepth / 2 + 0.018,
                     ]}
                   >
-                    <mesh>
+                    <mesh material={SHARED_HANDLE_MAT}>
                       <boxGeometry args={[0.018, 0.048, 0.014]} />
-                      <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
                     </mesh>
-                    <mesh position={[0, -0.045, 0.012]}>
+                    <mesh position={[0, -0.045, 0.012]} material={SHARED_HANDLE_MAT}>
                       <boxGeometry args={[0.012, 0.085, 0.014]} />
-                      <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
                     </mesh>
                   </group>
                   {/* Trickle vent on top frame */}
-                  <mesh position={[0, height - outerFrame / 2, frameDepth / 2 + 0.008]}>
+                  <mesh
+                    position={[0, height - outerFrame / 2, frameDepth / 2 + 0.008]}
+                    material={SHARED_VENT_MAT}
+                  >
                     <boxGeometry args={[bayW * 0.55, 0.018, 0.012]} />
-                    <meshStandardMaterial color="#ecebe6" roughness={0.4} />
                   </mesh>
                 </>
               )}
@@ -477,6 +497,21 @@ function BifoldDoorAssembly({
   const stileW = 0.055;
   const railH = 0.068;
 
+  const frameMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.35 }),
+    [frameColor],
+  );
+  const leafMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.32 }),
+    [frameColor],
+  );
+  useEffect(() => {
+    return () => {
+      frameMat.dispose();
+      leafMat.dispose();
+    };
+  }, [frameMat, leafMat]);
+
   return (
     <group>
       {/* Plaster recess reveal */}
@@ -491,19 +526,16 @@ function BifoldDoorAssembly({
       {/* Outer uPVC perimeter track & jambs */}
       <group position={[0, 0, frameZ]}>
         {/* Top head track */}
-        <mesh position={[0, height - outerFrame / 2, 0]}>
+        <mesh position={[0, height - outerFrame / 2, 0]} material={frameMat}>
           <boxGeometry args={[width, outerFrame, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
         {/* Left jamb */}
-        <mesh position={[-width / 2 + outerFrame / 2, height / 2, 0]}>
+        <mesh position={[-width / 2 + outerFrame / 2, height / 2, 0]} material={frameMat}>
           <boxGeometry args={[outerFrame, height, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
         {/* Right jamb */}
-        <mesh position={[width / 2 - outerFrame / 2, height / 2, 0]}>
+        <mesh position={[width / 2 - outerFrame / 2, height / 2, 0]} material={frameMat}>
           <boxGeometry args={[outerFrame, height, frameDepth]} />
-          <meshStandardMaterial color={frameColor} roughness={0.35} />
         </mesh>
 
         {/* Bi-fold door leaves */}
@@ -514,50 +546,38 @@ function BifoldDoorAssembly({
           return (
             <group key={`leaf-${lx.toFixed(3)}`} position={[lx, 0, 0]}>
               {/* Left stile */}
-              <mesh position={[-leafW / 2 + stileW / 2, centerY, 0]}>
+              <mesh position={[-leafW / 2 + stileW / 2, centerY, 0]} material={leafMat}>
                 <boxGeometry args={[stileW, leafH, frameDepth * 0.86]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
               {/* Right stile */}
-              <mesh position={[leafW / 2 - stileW / 2, centerY, 0]}>
+              <mesh position={[leafW / 2 - stileW / 2, centerY, 0]} material={leafMat}>
                 <boxGeometry args={[stileW, leafH, frameDepth * 0.86]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
               {/* Top rail */}
-              <mesh position={[0, thresholdH + leafH - railH / 2, 0]}>
+              <mesh position={[0, thresholdH + leafH - railH / 2, 0]} material={leafMat}>
                 <boxGeometry args={[leafW, railH, frameDepth * 0.86]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
               {/* Bottom rail */}
-              <mesh position={[0, thresholdH + railH / 2, 0]}>
+              <mesh position={[0, thresholdH + railH / 2, 0]} material={leafMat}>
                 <boxGeometry args={[leafW, railH, frameDepth * 0.86]} />
-                <meshStandardMaterial color={frameColor} roughness={0.32} />
               </mesh>
               {/* Full-height glass pane (~195cm) */}
-              <mesh position={[0, centerY, -0.004]}>
+              <mesh position={[0, centerY, -0.004]} material={SHARED_GLASS_MAT}>
                 <planeGeometry args={[leafW - stileW * 2, leafH - railH * 2]} />
-                <meshPhysicalMaterial
-                  color="#c9dfee"
-                  transparent
-                  opacity={0.26}
-                  roughness={0.08}
-                  metalness={0.1}
-                  reflectivity={0.85}
-                  side={THREE.DoubleSide}
-                />
               </mesh>
               {/* Subtle dark vertical gasket seam on right edge of leaf */}
               {i < panels - 1 && (
-                <mesh position={[leafW / 2 + seamGap / 2, centerY, 0.004]}>
+                <mesh position={[leafW / 2 + seamGap / 2, centerY, 0.004]} material={SHARED_GASKET_MAT}>
                   <boxGeometry args={[seamGap, leafH, frameDepth * 0.78]} />
-                  <meshStandardMaterial color="#2b2d30" roughness={0.8} />
                 </mesh>
               )}
               {/* Trickle vent on outer leaves */}
               {(i === 0 || i === panels - 1) && (
-                <mesh position={[0, thresholdH + leafH - railH / 2, frameDepth / 2 + 0.005]}>
+                <mesh
+                  position={[0, thresholdH + leafH - railH / 2, frameDepth / 2 + 0.005]}
+                  material={SHARED_VENT_MAT}
+                >
                   <boxGeometry args={[leafW * 0.52, 0.018, 0.012]} />
-                  <meshStandardMaterial color="#ecebe6" roughness={0.4} />
                 </mesh>
               )}
             </group>
@@ -566,25 +586,21 @@ function BifoldDoorAssembly({
 
         {/* White lever handle on the left leaf (opening side by doormat) */}
         <group position={[innerW / 2 - stileW / 2, 1.0, frameDepth / 2 + 0.02]}>
-          <mesh>
+          <mesh material={SHARED_HANDLE_MAT}>
             <boxGeometry args={[0.024, 0.095, 0.014]} />
-            <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
           </mesh>
-          <mesh position={[-0.055, 0.018, 0.016]}>
+          <mesh position={[-0.055, 0.018, 0.016]} material={SHARED_HANDLE_MAT}>
             <boxGeometry args={[0.115, 0.018, 0.014]} />
-            <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
           </mesh>
         </group>
 
         {/* White D-pull handle on the opposite fold seam */}
         <group position={[-innerW / 2 + leafW + seamGap / 2, 1.04, frameDepth / 2 + 0.022]}>
-          <mesh>
+          <mesh material={SHARED_HANDLE_MAT}>
             <boxGeometry args={[0.018, 0.11, 0.014]} />
-            <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
           </mesh>
-          <mesh position={[-0.022, 0, 0.015]}>
+          <mesh position={[-0.022, 0, 0.015]} material={SHARED_HANDLE_MAT}>
             <boxGeometry args={[0.014, 0.09, 0.014]} />
-            <meshStandardMaterial color="#f8f8f6" roughness={0.25} />
           </mesh>
         </group>
       </group>
@@ -639,34 +655,43 @@ function DoorwayAssembly({ opening }: { opening: WallOpening }) {
   const trimDepth = 0.018;
   const jambThick = 0.024;
 
+  const jambMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.5 }),
+    [frameColor],
+  );
+  const trimMat = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.45 }),
+    [frameColor],
+  );
+  useEffect(() => {
+    return () => {
+      jambMat.dispose();
+      trimMat.dispose();
+    };
+  }, [jambMat, trimMat]);
+
   return (
     <group>
       {/* Painted wood door lining / jambs & lintel soffit */}
-      <mesh position={[-width / 2 - jambThick / 2, height / 2, -recessDepth / 2]} receiveShadow>
+      <mesh position={[-width / 2 - jambThick / 2, height / 2, -recessDepth / 2]} material={jambMat} receiveShadow>
         <boxGeometry args={[jambThick, height, recessDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.5} />
       </mesh>
-      <mesh position={[width / 2 + jambThick / 2, height / 2, -recessDepth / 2]} receiveShadow>
+      <mesh position={[width / 2 + jambThick / 2, height / 2, -recessDepth / 2]} material={jambMat} receiveShadow>
         <boxGeometry args={[jambThick, height, recessDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.5} />
       </mesh>
-      <mesh position={[0, height + jambThick / 2, -recessDepth / 2]} receiveShadow>
+      <mesh position={[0, height + jambThick / 2, -recessDepth / 2]} material={jambMat} receiveShadow>
         <boxGeometry args={[width + jambThick * 2, jambThick, recessDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.5} />
       </mesh>
 
       {/* Room-facing white architrave casing */}
-      <mesh position={[-width / 2 - trimW / 2, height / 2, trimDepth / 2]} receiveShadow>
+      <mesh position={[-width / 2 - trimW / 2, height / 2, trimDepth / 2]} material={trimMat} receiveShadow>
         <boxGeometry args={[trimW, height + trimW, trimDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.45} />
       </mesh>
-      <mesh position={[width / 2 + trimW / 2, height / 2, trimDepth / 2]} receiveShadow>
+      <mesh position={[width / 2 + trimW / 2, height / 2, trimDepth / 2]} material={trimMat} receiveShadow>
         <boxGeometry args={[trimW, height + trimW, trimDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.45} />
       </mesh>
-      <mesh position={[0, height + trimW / 2, trimDepth / 2]} receiveShadow>
+      <mesh position={[0, height + trimW / 2, trimDepth / 2]} material={trimMat} receiveShadow>
         <boxGeometry args={[width + trimW * 2, trimW, trimDepth]} />
-        <meshStandardMaterial color={frameColor} roughness={0.45} />
       </mesh>
     </group>
   );

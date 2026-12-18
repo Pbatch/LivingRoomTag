@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import {
   type ItemLightConfig,
   isSplatUrl,
@@ -7,6 +7,22 @@ import {
   PlaceholderMesh,
   type SceneItem,
 } from '@render/scene-shared';
+
+/** Small, flat, or windowsill props that don't need to render into the 12-face shadow maps. */
+const NO_SHADOW_ITEM_IDS = new Set([
+  'pigeon',
+  'birdseed-tub',
+  'doormat',
+  'light-switch',
+  'wall-art-gold',
+  'wall-art-black',
+  'wall-art-landscape',
+  'plant-orchid',
+  'plant-spider',
+  'plant-small',
+  'plant-tradescantia',
+  'snake-plant',
+]);
 
 /**
  * A lamp light that stays mounted whether it is on or off.
@@ -29,7 +45,7 @@ function SwitchableLampLight({ light }: { light: ItemLightConfig }) {
         distance={light.distance ?? 10}
         decay={light.decay ?? 2}
         castShadow={Boolean(light.castShadow)}
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[512, 512]}
         shadow-camera-near={0.05}
         shadow-bias={-0.0005}
         shadow-normalBias={0.01}
@@ -49,8 +65,25 @@ function SwitchableLampLight({ light }: { light: ItemLightConfig }) {
   );
 }
 
-/** Explorer version of the shared `StaticSceneItem`, with lights that toggle without a shader rebuild. */
-export function ExploreSceneItem({ item }: { item: SceneItem }) {
+/** Signals once a Suspense-loaded model mounts (or unmounts) so the shared BVH cache rebuilds. */
+function LoadedModelSignal({ onLoaded }: { onLoaded?: () => void }) {
+  useEffect(() => {
+    onLoaded?.();
+    return () => {
+      onLoaded?.();
+    };
+  }, [onLoaded]);
+  return null;
+}
+
+/** Game version of the shared `StaticSceneItem`, with lights that toggle without a shader rebuild. */
+export function GameSceneItem({
+  item,
+  onModelLoaded,
+}: {
+  item: SceneItem;
+  onModelLoaded?: () => void;
+}) {
   return (
     <group
       name={`scene-item-${item.id}`}
@@ -63,7 +96,12 @@ export function ExploreSceneItem({ item }: { item: SceneItem }) {
           <LoadedSplatModel url={item.modelUrl} />
         ) : (
           <Suspense fallback={<PlaceholderMesh item={item} />}>
-            <LoadedGltfModel url={item.modelUrl} />
+            <LoadedGltfModel
+              url={item.modelUrl}
+              castShadow={!NO_SHADOW_ITEM_IDS.has(item.id)}
+              mergeStaticMeshes={item.id !== 'wooden-shelf'}
+            />
+            <LoadedModelSignal onLoaded={onModelLoaded} />
           </Suspense>
         )
       ) : (

@@ -1,19 +1,6 @@
 const ROOM_CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const ROOM_CODE_LENGTH = 6;
-const NAME_STORAGE_KEY = 'living-room-explorer:player-name';
-
-const DEFAULT_PLANT_NAMES = [
-  'Sprout',
-  'Fern',
-  'Moss',
-  'Petal',
-  'Clover',
-  'Sage',
-  'Bloom',
-  'Twig',
-  'Basil',
-  'Ivy',
-];
+const NAME_STORAGE_KEY = 'living-room-tag:custom-player-name';
 
 export function generateRoomCode(): string {
   const bytes = new Uint8Array(ROOM_CODE_LENGTH);
@@ -78,7 +65,7 @@ export function setRoomCodeInUrl(roomCode: string | null): void {
   window.history.replaceState(null, '', url.toString());
 }
 
-export function loadOrCreatePlayerName(): string {
+export function loadSavedPlayerName(): string | null {
   try {
     const saved = window.localStorage.getItem(NAME_STORAGE_KEY);
     if (saved && saved.trim().length > 0) {
@@ -87,11 +74,15 @@ export function loadOrCreatePlayerName(): string {
   } catch {
     // Ignore storage access errors in private browsing
   }
+  return null;
+}
 
-  const index = Math.floor(Math.random() * DEFAULT_PLANT_NAMES.length);
-  const generated = DEFAULT_PLANT_NAMES[index] ?? 'Sprout';
-  savePlayerName(generated);
-  return generated;
+export function clearSavedPlayerName(): void {
+  try {
+    window.localStorage.removeItem(NAME_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function savePlayerName(name: string): void {

@@ -5,12 +5,18 @@ import {
   type Room,
   type SharedState,
 } from 'trystero';
-import type { PlayableCharacterId } from '../components/PlantCharacter';
+import {
+  defaultNameForCharacter,
+  otherCharacterId,
+  type PlayableCharacterId,
+} from '../components/PlantCharacter';
+import type { TagGameState } from '../tag/tagGame';
 import {
   buildInviteUrl,
+  clearSavedPlayerName,
   generateRoomCode,
   getRoomCodeFromUrl,
-  loadOrCreatePlayerName,
+  loadSavedPlayerName,
   normalizeRoomCode,
   savePlayerName,
   setRoomCodeInUrl,
@@ -40,13 +46,11 @@ function randomCharacterId(): PlayableCharacterId {
   return CHARACTER_IDS[Math.floor(Math.random() * CHARACTER_IDS.length)];
 }
 
-function otherCharacterId(id: PlayableCharacterId): PlayableCharacterId {
-  return id === 'mint' ? 'pink' : 'mint';
-}
-
 export interface UseMultiplayerRoomOptions {
   initialRoomState: SharedRoomState;
   onRemoteRoomState: (nextState: SharedRoomState) => void;
+  initialTagState: TagGameState;
+  onRemoteTagState: (nextState: TagGameState) => void;
 }
 
 export interface MultiplayerController {
@@ -57,6 +61,9 @@ export interface MultiplayerController {
   playerName: string;
   /** Random for the first player in a room; the second player gets the other character. */
   characterId: PlayableCharacterId;
+  selfPeerId: string | null;
+  /** True for the earliest-arriving admitted player in the room (authoritative for match start/timers). */
+  isHost: boolean;
   remotePeerIds: string[];
   remotePosesRef: React.RefObject<Map<string, RemotePlayerLiveState>>;
   setPlayerName: (name: string) => void;
@@ -65,6 +72,7 @@ export interface MultiplayerController {
   leaveRoom: () => void;
   publishLocalPose: (pose: PlayerPosePacket) => void;
   broadcastRoomState: (nextState: SharedRoomState) => void;
+  broadcastTagState: (nextState: TagGameState) => void;
 }
 
 function hasSignificantPoseChange(
@@ -77,7 +85,8 @@ function hasSignificantPoseChange(
     prev.name !== next.name ||
     prev.grounded !== next.grounded ||
     prev.crouching !== next.crouching ||
-    prev.sliding !== next.sliding
+    prev.sliding !== next.sliding ||
+    Boolean(prev.inClosedCompartment) !== Boolean(next.inClosedCompartment)
   ) {
     return true;
   }
@@ -98,43 +107,63 @@ function hasDiscreteStateChange(
     prev.name !== next.name ||
     prev.grounded !== next.grounded ||
     prev.crouching !== next.crouching ||
-    prev.sliding !== next.sliding
+    prev.sliding !== next.sliding ||
+    Boolean(prev.inClosedCompartment) !== Boolean(next.inClosedCompartment)
   );
 }
 
 export function useMultiplayerRoom({
   initialRoomState,
   onRemoteRoomState,
+  initialTagState,
+  onRemoteTagState,
 }: UseMultiplayerRoomOptions): MultiplayerController {
   const [roomCode, setRoomCode] = useState<string | null>(() => getRoomCodeFromUrl());
   const [status, setStatus] = useState<MultiplayerStatus>(() =>
     getRoomCodeFromUrl() ? 'connecting' : 'offline',
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [playerName, setPlayerNameState] = useState<string>(() => loadOrCreatePlayerName());
+  const [customPlayerName, setCustomPlayerName] = useState<string | null>(() =>
+    loadSavedPlayerName(),
+  );
+  const customPlayerNameRef = useRef(customPlayerName);
+  customPlayerNameRef.current = customPlayerName;
   const [remotePeerIds, setRemotePeerIds] = useState<string[]>([]);
+  const [selfPeerId, setSelfPeerId] = useState<string | null>(null);
+  const [isHost, setIsHost] = useState(false);
   const [characterId, setCharacterId] = useState<PlayableCharacterId>(randomCharacterId);
   const characterIdRef = useRef(characterId);
   characterIdRef.current = characterId;
+  const playerName = customPlayerName ?? defaultNameForCharacter(characterId);
 
   const remotePosesRef = useRef<Map<string, RemotePlayerLiveState>>(new Map());
   const admittedPeerIdsRef = useRef<string[]>([]);
   const roomRef = useRef<Room | null>(null);
   const poseActionRef = useRef<MessageAction<PlayerPosePacket> | null>(null);
   const sharedStateRef = useRef<SharedState<SharedRoomState> | null>(null);
+  const tagStateRef = useRef<SharedState<TagGameState> | null>(null);
   const selfPeerIdRef = useRef<string | null>(null);
   const lastSentPoseRef = useRef<PlayerPosePacket | null>(null);
   const lastLocalPoseRef = useRef<PlayerPosePacket | null>(null);
   const lastSendTimeRef = useRef(0);
   const onRemoteRoomStateRef = useRef(onRemoteRoomState);
   const initialRoomStateRef = useRef(initialRoomState);
+  const onRemoteTagStateRef = useRef(onRemoteTagState);
+  const initialTagStateRef = useRef(initialTagState);
 
   onRemoteRoomStateRef.current = onRemoteRoomState;
   initialRoomStateRef.current = initialRoomState;
+  onRemoteTagStateRef.current = onRemoteTagState;
+  initialTagStateRef.current = initialTagState;
 
   const setPlayerName = useCallback((rawName: string) => {
-    const cleaned = rawName.trim().slice(0, 18) || 'Sprout';
-    setPlayerNameState(cleaned);
+    const cleaned = rawName.trim().slice(0, 18);
+    if (!cleaned) {
+      setCustomPlayerName(null);
+      clearSavedPlayerName();
+      return;
+    }
+    setCustomPlayerName(cleaned);
     savePlayerName(cleaned);
   }, []);
 
@@ -142,6 +171,8 @@ export function useMultiplayerRoom({
     if (!roomCode) {
       setStatus('offline');
       setRemotePeerIds([]);
+      setSelfPeerId(null);
+      setIsHost(false);
       admittedPeerIdsRef.current = [];
       remotePosesRef.current.clear();
       return;
@@ -151,6 +182,8 @@ export function useMultiplayerRoom({
     setStatus('connecting');
     setErrorMessage(null);
     setRemotePeerIds([]);
+    setSelfPeerId(null);
+    setIsHost(false);
     admittedPeerIdsRef.current = [];
     remotePosesRef.current.clear();
     lastSentPoseRef.current = null;
@@ -201,8 +234,9 @@ export function useMultiplayerRoom({
         return;
       }
 
-      // The earliest player keeps their character; the second takes the other one
+      // The earliest player keeps their character and acts as host; the second takes the other one
       const first = admitted[0];
+      setIsHost(Boolean(first?.isSelf));
       if (!first.isSelf) {
         const firstCharacter = peerCharacterIds.get(first.peerId);
         if (firstCharacter) {
@@ -210,7 +244,13 @@ export function useMultiplayerRoom({
           characterIdRef.current = assigned;
           setCharacterId(assigned);
           const latestPose = lastLocalPoseRef.current;
-          if (latestPose) lastLocalPoseRef.current = { ...latestPose, characterId: assigned };
+          if (latestPose) {
+            lastLocalPoseRef.current = {
+              ...latestPose,
+              characterId: assigned,
+              name: customPlayerNameRef.current ?? defaultNameForCharacter(assigned),
+            };
+          }
         }
       }
 
@@ -234,11 +274,16 @@ export function useMultiplayerRoom({
     );
     sharedStateRef.current = sharedState;
 
+    const tagState = room.makeState<TagGameState>('tag-game', initialTagStateRef.current);
+    tagStateRef.current = tagState;
+
     void room.ready
       .then(() => room.getSelf())
       .then((self) => {
         if (cancelled) return;
         selfPeerIdRef.current = self.peerId;
+        setSelfPeerId(self.peerId);
+        recomputeAdmitted();
         setStatus((prev) => (prev === 'connecting' ? 'waiting' : prev));
       })
       .catch((err: unknown) => {
@@ -269,6 +314,15 @@ export function useMultiplayerRoom({
         if (cancelled) return;
         if (peerId && peerId === selfPeerIdRef.current) return;
         onRemoteRoomStateRef.current(nextState);
+      },
+      { replay: true },
+    );
+
+    const unsubTagState = tagState.onChange(
+      (nextState, { peerId }) => {
+        if (cancelled) return;
+        if (peerId && peerId === selfPeerIdRef.current) return;
+        onRemoteTagStateRef.current(nextState);
       },
       { replay: true },
     );
@@ -313,12 +367,14 @@ export function useMultiplayerRoom({
       unsubPose();
       unsubHello();
       unsubRoomState();
+      unsubTagState();
       unsubJoin();
       unsubLeave();
       unsubError();
       roomRef.current = null;
       poseActionRef.current = null;
       sharedStateRef.current = null;
+      tagStateRef.current = null;
       selfPeerIdRef.current = null;
       remotePosesRef.current.clear();
       void room.leave().catch(() => {
@@ -388,6 +444,14 @@ export function useMultiplayerRoom({
     });
   }, []);
 
+  const broadcastTagState = useCallback((nextState: TagGameState) => {
+    const tagState = tagStateRef.current;
+    if (!tagState) return;
+    void tagState.set(nextState).catch(() => {
+      // Ignore transient state replication errors
+    });
+  }, []);
+
   return {
     roomCode,
     inviteUrl: roomCode ? buildInviteUrl(roomCode) : null,
@@ -395,6 +459,8 @@ export function useMultiplayerRoom({
     errorMessage,
     playerName,
     characterId,
+    selfPeerId,
+    isHost,
     remotePeerIds,
     remotePosesRef,
     setPlayerName,
@@ -403,5 +469,6 @@ export function useMultiplayerRoom({
     leaveRoom,
     publishLocalPose,
     broadcastRoomState,
+    broadcastTagState,
   };
 }

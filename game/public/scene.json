@@ -118,7 +118,7 @@
     {
       "id": "sofa-2",
       "name": "Sofa Bed (2nd Sofa)",
-      "position": [0.6, 0, -1.06],
+      "position": [0.35, 0, -0.96],
       "rotation": [0, 0, 0],
       "scale": [1, 1, 1],
       "floorLocked": true,
@@ -145,8 +145,8 @@
     {
       "id": "striped-cushion",
       "name": "Striped Cushion 1",
-      "position": [0.05, 0.29, -0.95],
-      "rotation": [-0.26, 0.42, 0.08],
+      "position": [-0.06, 0.385, -0.61],
+      "rotation": [-1.5708, 0, 0],
       "scale": [1, 1, 1],
       "floorLocked": false,
       "modelUrl": "/models/striped-cushion.glb"
@@ -154,26 +154,8 @@
     {
       "id": "striped-cushion-2",
       "name": "Striped Cushion 2",
-      "position": [0.24, 0.29, -0.92],
-      "rotation": [-0.22, 0.2, -0.05],
-      "scale": [1, 1, 1],
-      "floorLocked": false,
-      "modelUrl": "/models/striped-cushion.glb"
-    },
-    {
-      "id": "striped-cushion-3",
-      "name": "Striped Cushion 3",
-      "position": [0.96, 0.29, -0.92],
-      "rotation": [-0.22, -0.2, 0.05],
-      "scale": [1, 1, 1],
-      "floorLocked": false,
-      "modelUrl": "/models/striped-cushion.glb"
-    },
-    {
-      "id": "striped-cushion-4",
-      "name": "Striped Cushion 4",
-      "position": [1.15, 0.29, -0.95],
-      "rotation": [-0.26, -0.42, -0.08],
+      "position": [0.79, 0.39, -0.6],
+      "rotation": [-1.5708, 0, 0],
       "scale": [1, 1, 1],
       "floorLocked": false,
       "modelUrl": "/models/striped-cushion.glb"
@@ -181,7 +163,7 @@
     {
       "id": "side-table",
       "name": "Slatted Side Table",
-      "position": [1.98, 0, -0.82],
+      "position": [1.5, 0, -0.92],
       "rotation": [0, 0, 0],
       "scale": [1, 1, 1],
       "floorLocked": true,
@@ -254,8 +236,8 @@
     {
       "id": "floor-lamp",
       "name": "Arched Floor Lamp",
-      "position": [1.65, 0, -1.25],
-      "rotation": [0, -0.5, 0],
+      "position": [1.65, 0, -1.35],
+      "rotation": [0, 1.24, 0],
       "scale": [0.735, 0.735, 0.735],
       "floorLocked": true,
       "modelUrl": "/models/floor-lamp.glb",
