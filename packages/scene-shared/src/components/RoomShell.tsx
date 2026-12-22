@@ -9,6 +9,7 @@ import type {
   WallOpening,
   WallSide,
 } from '../types/scene';
+import { AssetErrorBoundary } from './AssetErrorBoundary';
 import { CurtainAssembly, RomanBlindAssembly } from './CurtainAssembly';
 
 interface RoomShellProps {
@@ -825,17 +826,19 @@ export function RoomShell({ room, closedCurtains, onBackgroundClick }: RoomShell
 
   if (shellModelUrl) {
     return (
-      <Suspense fallback={null}>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: React Three Fiber 3D group */}
-        <group
-          onClick={(e) => {
-            e.stopPropagation();
-            onBackgroundClick?.();
-          }}
-        >
-          <CustomRoomModel url={shellModelUrl} />
-        </group>
-      </Suspense>
+      <AssetErrorBoundary key={shellModelUrl} fallback={null}>
+        <Suspense fallback={null}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: React Three Fiber 3D group */}
+          <group
+            onClick={(e) => {
+              e.stopPropagation();
+              onBackgroundClick?.();
+            }}
+          >
+            <CustomRoomModel url={shellModelUrl} />
+          </group>
+        </Suspense>
+      </AssetErrorBoundary>
     );
   }
 
@@ -849,7 +852,8 @@ export function RoomShell({ room, closedCurtains, onBackgroundClick }: RoomShell
     >
       {/* Floor */}
       {hasFloorTexture && floorMaterial ? (
-        <Suspense
+        <AssetErrorBoundary
+          key={`${floorMaterial.id}-${floorMaterial.albedoUrl ?? ''}-${floorMaterial.normalUrl ?? ''}-${floorMaterial.roughnessUrl ?? ''}`}
           fallback={
             <SolidFloor
               width={width}
@@ -859,13 +863,23 @@ export function RoomShell({ room, closedCurtains, onBackgroundClick }: RoomShell
             />
           }
         >
-          <TexturedFloor
-            key={`${floorMaterial.id}-${floorMaterial.albedoUrl ?? ''}`}
-            width={width}
-            depth={depth}
-            material={floorMaterial}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <SolidFloor
+                width={width}
+                depth={depth}
+                color={fallbackColor}
+                roughness={fallbackRoughness}
+              />
+            }
+          >
+            <TexturedFloor
+              width={width}
+              depth={depth}
+              material={floorMaterial}
+            />
+          </Suspense>
+        </AssetErrorBoundary>
       ) : (
         <SolidFloor
           width={width}

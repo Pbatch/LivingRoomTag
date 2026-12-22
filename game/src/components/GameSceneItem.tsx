@@ -1,5 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import {
+  AssetErrorBoundary,
   type ItemLightConfig,
   LoadedGltfModel,
   PlaceholderMesh,
@@ -91,13 +92,15 @@ export function GameSceneItem({
       scale={item.scale}
     >
       {item.modelUrl ? (
-        <Suspense fallback={<PlaceholderMesh item={item} />}>
-          <LoadedGltfModel
-            url={item.modelUrl}
-            castShadow={!NO_SHADOW_ITEM_IDS.has(item.id)}
-          />
-          <LoadedModelSignal onLoaded={onModelLoaded} />
-        </Suspense>
+        <AssetErrorBoundary key={item.modelUrl} fallback={<PlaceholderMesh item={item} />}>
+          <Suspense fallback={<PlaceholderMesh item={item} />}>
+            <LoadedGltfModel
+              url={item.modelUrl}
+              castShadow={!NO_SHADOW_ITEM_IDS.has(item.id)}
+            />
+            <LoadedModelSignal onLoaded={onModelLoaded} />
+          </Suspense>
+        </AssetErrorBoundary>
       ) : (
         <PlaceholderMesh item={item} />
       )}

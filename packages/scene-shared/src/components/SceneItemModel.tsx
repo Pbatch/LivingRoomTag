@@ -3,6 +3,7 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ItemLightConfig, SceneItem, Vec3 } from '../types/scene';
+import { AssetErrorBoundary } from './AssetErrorBoundary';
 
 function buildMergedGltfGroup(
   scene: THREE.Object3D,
@@ -217,9 +218,14 @@ export function SceneItemContent({ item, isSelected = false }: SceneItemContentP
   return (
     <>
       {item.modelUrl ? (
-        <Suspense fallback={<PlaceholderMesh item={item} isSelected={isSelected} />}>
-          <LoadedGltfModel url={item.modelUrl} />
-        </Suspense>
+        <AssetErrorBoundary
+          key={item.modelUrl}
+          fallback={<PlaceholderMesh item={item} isSelected={isSelected} />}
+        >
+          <Suspense fallback={<PlaceholderMesh item={item} isSelected={isSelected} />}>
+            <LoadedGltfModel url={item.modelUrl} />
+          </Suspense>
+        </AssetErrorBoundary>
       ) : (
         <PlaceholderMesh item={item} isSelected={isSelected} />
       )}

@@ -2,7 +2,12 @@ import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { assetUrl, PlaceholderMesh, type SceneItem } from '@render/scene-shared';
+import {
+  AssetErrorBoundary,
+  assetUrl,
+  PlaceholderMesh,
+  type SceneItem,
+} from '@render/scene-shared';
 import { damp } from '../math/damp';
 
 /** Slatted lid of side-table.glb sits at y in [0.456, 0.480] in model meters. */
@@ -185,8 +190,10 @@ export function SideTableBox({
   onModelLoaded?: () => void;
 }) {
   return (
-    <Suspense fallback={<PlaceholderMesh item={item} />}>
-      <SideTableBoxInner item={item} isOpen={isOpen} onModelLoaded={onModelLoaded} />
-    </Suspense>
+    <AssetErrorBoundary key={item.modelUrl ?? item.id} fallback={<PlaceholderMesh item={item} />}>
+      <Suspense fallback={<PlaceholderMesh item={item} />}>
+        <SideTableBoxInner item={item} isOpen={isOpen} onModelLoaded={onModelLoaded} />
+      </Suspense>
+    </AssetErrorBoundary>
   );
 }
