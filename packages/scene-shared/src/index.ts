@@ -1,4 +1,5 @@
 export { assetUrl, resolveAssetUrls } from './assetUrl';
+export { AssetErrorBoundary } from './components/AssetErrorBoundary';
 export * from './types/scene';
 export { CurtainAssembly, RomanBlindAssembly } from './components/CurtainAssembly';
 export {

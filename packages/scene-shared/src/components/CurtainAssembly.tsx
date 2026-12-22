@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { CurtainConfig, CurtainMaterial, CurtainSide } from '../types/scene';
+import { AssetErrorBoundary } from './AssetErrorBoundary';
 
 interface CurtainAssemblyProps {
   openingWidth: number;
@@ -368,25 +369,35 @@ function SingleCurtainPanel({
       scale={[panelWidth / closedWidth, 1, 1]}
     >
       {hasTexture ? (
-        <Suspense
+        <AssetErrorBoundary
+          key={`${curtains.albedoUrl ?? ''}-${curtains.normalUrl ?? ''}-${curtains.roughnessUrl ?? ''}-${frontColor}`}
           fallback={
             <SolidCurtainPanel
               geometry={geometry}
-              color="#ebe6da"
+              color={frontColor}
               liningColor={liningColor}
             />
           }
         >
-          <TexturedCurtainPanel
-            key={`${curtains.albedoUrl ?? ''}-${curtains.normalUrl ?? ''}-${frontColor}`}
-            geometry={geometry}
-            albedoUrl={curtains.albedoUrl}
-            normalUrl={curtains.normalUrl}
-            roughnessUrl={curtains.roughnessUrl}
-            color={frontColor}
-            liningColor={liningColor}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <SolidCurtainPanel
+                geometry={geometry}
+                color="#ebe6da"
+                liningColor={liningColor}
+              />
+            }
+          >
+            <TexturedCurtainPanel
+              geometry={geometry}
+              albedoUrl={curtains.albedoUrl}
+              normalUrl={curtains.normalUrl}
+              roughnessUrl={curtains.roughnessUrl}
+              color={frontColor}
+              liningColor={liningColor}
+            />
+          </Suspense>
+        </AssetErrorBoundary>
       ) : (
         <SolidCurtainPanel geometry={geometry} color={frontColor} liningColor={liningColor} />
       )}
@@ -610,25 +621,35 @@ export function RomanBlindAssembly({
       {/* Roman blind fabric cascading from the front of the headrail */}
       <group position={[0, -headrailH * 0.45, 0.006]}>
         {hasTexture ? (
-          <Suspense
+          <AssetErrorBoundary
+            key={`${material.albedoUrl ?? ''}-${material.normalUrl ?? ''}-${material.roughnessUrl ?? ''}-${frontColor}`}
             fallback={
               <SolidCurtainPanel
                 geometry={geometry}
-                color="#dce2e4"
+                color={frontColor}
                 liningColor={liningColor}
               />
             }
           >
-            <TexturedCurtainPanel
-              key={`${material.albedoUrl ?? ''}-${material.normalUrl ?? ''}-${frontColor}`}
-              geometry={geometry}
-              albedoUrl={material.albedoUrl}
-              normalUrl={material.normalUrl}
-              roughnessUrl={material.roughnessUrl}
-              color={frontColor}
-              liningColor={liningColor}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <SolidCurtainPanel
+                  geometry={geometry}
+                  color="#dce2e4"
+                  liningColor={liningColor}
+                />
+              }
+            >
+              <TexturedCurtainPanel
+                geometry={geometry}
+                albedoUrl={material.albedoUrl}
+                normalUrl={material.normalUrl}
+                roughnessUrl={material.roughnessUrl}
+                color={frontColor}
+                liningColor={liningColor}
+              />
+            </Suspense>
+          </AssetErrorBoundary>
         ) : (
           <SolidCurtainPanel geometry={geometry} color={frontColor} liningColor={liningColor} />
         )}

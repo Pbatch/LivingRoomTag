@@ -9,6 +9,7 @@ import {
   SOFA_DRAWER_DIMENSIONS,
 } from '../furnitureCompartments';
 import type { SceneItem } from '../types/scene';
+import { AssetErrorBoundary } from './AssetErrorBoundary';
 
 const COMPARTMENT_TEXTURES = {
   sofaFabric: assetUrl('/textures/compartments/sofa-fabric.webp'),
@@ -298,9 +299,11 @@ export function SofaCompartments({
   collidable?: boolean;
 }) {
   return (
-    <Suspense fallback={null}>
-      <SofaCompartmentsInner sofa={sofa} openDrawers={openDrawers} collidable={collidable} />
-    </Suspense>
+    <AssetErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <SofaCompartmentsInner sofa={sofa} openDrawers={openDrawers} collidable={collidable} />
+      </Suspense>
+    </AssetErrorBoundary>
   );
 }
 
@@ -548,12 +551,14 @@ export function CoffeeTableCompartments({
   collidable?: boolean;
 }) {
   return (
-    <Suspense fallback={null}>
-      <CoffeeTableCompartmentsInner
-        table={table}
-        openDrawers={openDrawers}
-        collidable={collidable}
-      />
-    </Suspense>
+    <AssetErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <CoffeeTableCompartmentsInner
+          table={table}
+          openDrawers={openDrawers}
+          collidable={collidable}
+        />
+      </Suspense>
+    </AssetErrorBoundary>
   );
 }

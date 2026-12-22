@@ -9,7 +9,7 @@ export function useSceneManifest(url = '/scene.json') {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(assetUrl(url))
+    fetch(assetUrl(url), { cache: 'no-cache' })
       .then((res) => {
         if (!res.ok) throw new Error(`Failed to load ${url} (${res.status})`);
         return res.json() as Promise<SceneManifest>;
