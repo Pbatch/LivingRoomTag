@@ -71,25 +71,30 @@ const easeInOut = (t: number) => t * t * (3 - 2 * t);
 
 /**
  * Feed the pigeon: it flies from its perch to the character, carries them to the top of the
- * Christmas tree, lowers them onto its tip, then flies home. Purely local (not synced).
+ * Christmas tree, lowers them onto its tip, then flies home. Supports remote visual-only
+ * replays when another player feeds the pigeon online.
  */
 export function PigeonFlight({
   worldGroupRef,
   pigeon,
   landingPos,
   flightNonce,
+  remoteFlight = null,
   carryRef,
 }: {
   worldGroupRef: React.RefObject<THREE.Group | null>;
   pigeon: SceneItem;
   /** Where the character's feet are set down: the perch on the Christmas tree's tip. */
   landingPos: Vec3;
-  /** Incremented each time the pigeon is fed. */
+  /** Incremented each time the local player feeds the pigeon. */
   flightNonce: number;
+  /** Triggered when a remote player feeds the pigeon (visual animation only). */
+  remoteFlight?: { nonce: number; pickupPos: [number, number, number] } | null;
   carryRef: React.RefObject<PigeonCarryState>;
 }) {
   const legRef = useRef<Leg | null>(null);
   const elapsedRef = useRef(0);
+  const isLocalCarryRef = useRef(true);
   const homeRef = useRef({
     pos: new THREE.Vector3(...pigeon.position),
     yaw: pigeon.rotation[1],
@@ -105,11 +110,23 @@ export function PigeonFlight({
   useEffect(() => {
     const carry = carryRef.current;
     if (flightNonce === 0 || carry.phase !== 'idle') return;
+    isLocalCarryRef.current = true;
     const pickupAt = carry.playerPos.clone().add(new THREE.Vector3(0, CARRY_OFFSET_Y, 0));
     legRef.current = arcLeg(homeRef.current.pos, pickupAt, 0.12, PICKUP_DURATION);
     elapsedRef.current = 0;
     carry.phase = 'pickup';
   }, [flightNonce, carryRef]);
+
+  useEffect(() => {
+    const carry = carryRef.current;
+    if (!remoteFlight || remoteFlight.nonce === 0 || carry.phase !== 'idle') return;
+    isLocalCarryRef.current = false;
+    const [rx, ry, rz] = remoteFlight.pickupPos;
+    const pickupAt = new THREE.Vector3(rx, ry + CARRY_OFFSET_Y, rz);
+    legRef.current = arcLeg(homeRef.current.pos, pickupAt, 0.12, PICKUP_DURATION);
+    elapsedRef.current = 0;
+    carry.phase = 'pickup';
+  }, [remoteFlight, carryRef]);
 
   useFrame((_, delta) => {
     const carry = carryRef.current;
@@ -130,7 +147,7 @@ export function PigeonFlight({
     const yaw = Math.hypot(ahead.x, ahead.z) > 1e-5 ? Math.atan2(ahead.x, ahead.z) : obj.rotation.y;
     obj.rotation.set(0, yaw, flap * 0.12);
 
-    if (carry.phase === 'carry' || carry.phase === 'descend') {
+    if (isLocalCarryRef.current && (carry.phase === 'carry' || carry.phase === 'descend')) {
       carry.carryPos.set(pos.x, pos.y - CARRY_OFFSET_Y, pos.z);
       carry.carryYaw = yaw;
     }
@@ -144,8 +161,10 @@ export function PigeonFlight({
       const hoverAt = new THREE.Vector3(lx, ly + DESCEND_HEIGHT + CARRY_OFFSET_Y, lz);
       const distance = pos.distanceTo(hoverAt);
       legRef.current = arcLeg(pos, hoverAt, 0.3, Math.max(1.2, distance / CARRY_SPEED));
-      carry.carryPos.set(pos.x, pos.y - CARRY_OFFSET_Y, pos.z);
-      carry.carrying = true;
+      if (isLocalCarryRef.current) {
+        carry.carryPos.set(pos.x, pos.y - CARRY_OFFSET_Y, pos.z);
+        carry.carrying = true;
+      }
       carry.phase = 'carry';
     } else if (carry.phase === 'carry') {
       // Straight down onto the tip, so the character never swings through the top branches

@@ -8,13 +8,13 @@
     "build": "npm run tsc && npm run lint && vite build",
     "lint": "biome lint src --error-on-warnings",
     "tsc": "tsc && tsc -p tsconfig.node.json",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",
     "@react-three/fiber": "9.8.2",
     "@render/scene-shared": "0.1.0",
-    "@sparkjsdev/spark": "2.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.180.0",
@@ -29,6 +29,7 @@
     "@types/three": "0.180.0",
     "@vitejs/plugin-react": "4.3.4",
     "typescript": "5.9.3",
-    "vite": "6.4.6"
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
   }
 }

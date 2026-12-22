@@ -1,12 +1,11 @@
 import { Suspense, useEffect } from 'react';
 import {
   type ItemLightConfig,
-  isSplatUrl,
   LoadedGltfModel,
-  LoadedSplatModel,
   PlaceholderMesh,
   type SceneItem,
 } from '@render/scene-shared';
+import { PigeonUnderside } from './PigeonUnderside';
 
 /** Small, flat, or windowsill props that don't need to render into the 12-face shadow maps. */
 const NO_SHADOW_ITEM_IDS = new Set([
@@ -92,21 +91,17 @@ export function GameSceneItem({
       scale={item.scale}
     >
       {item.modelUrl ? (
-        isSplatUrl(item.modelUrl) ? (
-          <LoadedSplatModel url={item.modelUrl} />
-        ) : (
-          <Suspense fallback={<PlaceholderMesh item={item} />}>
-            <LoadedGltfModel
-              url={item.modelUrl}
-              castShadow={!NO_SHADOW_ITEM_IDS.has(item.id)}
-              mergeStaticMeshes={item.id !== 'wooden-shelf'}
-            />
-            <LoadedModelSignal onLoaded={onModelLoaded} />
-          </Suspense>
-        )
+        <Suspense fallback={<PlaceholderMesh item={item} />}>
+          <LoadedGltfModel
+            url={item.modelUrl}
+            castShadow={!NO_SHADOW_ITEM_IDS.has(item.id)}
+          />
+          <LoadedModelSignal onLoaded={onModelLoaded} />
+        </Suspense>
       ) : (
         <PlaceholderMesh item={item} />
       )}
+      {item.id === 'pigeon' && <PigeonUnderside />}
       {item.light && <SwitchableLampLight light={item.light} />}
     </group>
   );

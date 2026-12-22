@@ -1,16 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ItemLightConfig, SceneItem, Vec3 } from '../types/scene';
-
-const SPLAT_EXTENSIONS = ['.ply', '.spz', '.splat', '.ksplat'];
-
-export function isSplatUrl(url?: string): boolean {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  return SPLAT_EXTENSIONS.some((ext) => lower.endsWith(ext));
-}
 
 function buildMergedGltfGroup(
   scene: THREE.Object3D,
@@ -187,16 +179,6 @@ export function AttachedLampLight({ light }: { light: ItemLightConfig }) {
   );
 }
 
-const LazySplatModel = lazy(() => import('./LoadedSplatModelInner'));
-
-export function LoadedSplatModel({ url }: { url: string }) {
-  return (
-    <Suspense fallback={null}>
-      <LazySplatModel url={url} />
-    </Suspense>
-  );
-}
-
 export function PlaceholderMesh({
   item,
   isSelected = false,
@@ -232,18 +214,12 @@ export interface SceneItemContentProps {
 }
 
 export function SceneItemContent({ item, isSelected = false }: SceneItemContentProps) {
-  const splat = isSplatUrl(item.modelUrl);
-
   return (
     <>
       {item.modelUrl ? (
-        splat ? (
-          <LoadedSplatModel url={item.modelUrl} />
-        ) : (
-          <Suspense fallback={<PlaceholderMesh item={item} isSelected={isSelected} />}>
-            <LoadedGltfModel url={item.modelUrl} />
-          </Suspense>
-        )
+        <Suspense fallback={<PlaceholderMesh item={item} isSelected={isSelected} />}>
+          <LoadedGltfModel url={item.modelUrl} />
+        </Suspense>
       ) : (
         <PlaceholderMesh item={item} isSelected={isSelected} />
       )}

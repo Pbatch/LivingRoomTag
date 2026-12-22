@@ -3,6 +3,7 @@ import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { applyPoseToAvatar, createCharacterMotionState } from '../character/actorPose';
+import { damp, dampAlpha, dampAngle } from '../math/damp';
 import type { RemotePlayerLiveState } from '../multiplayer/types';
 import type { ReplayPlaybackState } from './EndOfRoundReplay';
 import { PlantCharacter, type PlayableCharacterId } from './PlantCharacter';
@@ -84,21 +85,16 @@ function RemotePlayerAvatar({
         group.position.copy(targetPos);
         group.rotation.y = live.yaw;
       } else {
-        const lerpAlpha = 1 - Math.exp(-16 * dt);
+        const lerpAlpha = dampAlpha(16, dt);
         group.position.lerp(targetPos, lerpAlpha);
-        const yawDiff = Math.atan2(
-          Math.sin(live.yaw - group.rotation.y),
-          Math.cos(live.yaw - group.rotation.y),
-        );
-        group.rotation.y += yawDiff * lerpAlpha;
+        group.rotation.y = dampAngle(group.rotation.y, live.yaw, 16, dt);
       }
     }
 
-    const motionAlpha = 1 - Math.exp(-18 * dt);
     const m = motionRef.current;
-    m.speed = THREE.MathUtils.lerp(m.speed, live.speed, motionAlpha);
-    m.vy = THREE.MathUtils.lerp(m.vy, live.vy, motionAlpha);
-    m.shadowDrop = THREE.MathUtils.lerp(m.shadowDrop, live.shadowDrop, motionAlpha);
+    m.speed = damp(m.speed, live.speed, 18, dt);
+    m.vy = damp(m.vy, live.vy, 18, dt);
+    m.shadowDrop = damp(m.shadowDrop, live.shadowDrop, 18, dt);
     m.grounded = live.grounded;
     m.crouching = live.crouching;
     m.sliding = live.sliding;

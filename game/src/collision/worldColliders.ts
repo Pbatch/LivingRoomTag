@@ -58,24 +58,16 @@ const CLIMBABLE_CUSHION_NAMES = new Set([
 const CLIMBABLE_SOFA_NAMES = new Set(['scene-item-sofa', 'scene-item-sofa-2']);
 
 /**
- * Scene items whose thin horizontal parts are one-way platforms (taller parts like the wooden
- * shelf's corner posts have no collision): the wooden shelf's boards, and the Christmas tree's
- * stacked platforms (GameCanvas).
- */
-const ONE_WAY_ITEM_NAMES = new Set(['scene-item-wooden-shelf', 'christmas-tree-platforms']);
-
-/**
  * Scene items the character passes straight through: the pigeon, the birdseed tub, and the
- * Christmas tree model (its hitbox is the separate `christmas-tree-platforms`).
+ * Christmas tree and wooden shelf visual models (their hitboxes are separate `<OneWayPlatform>`
+ * groups so GLB mesh merging/optimization never breaks climbing).
  */
 const NON_COLLIDABLE_ITEM_NAMES = new Set([
   'scene-item-pigeon',
   'scene-item-birdseed-tub',
   'scene-item-christmas-tree',
+  'scene-item-wooden-shelf',
 ]);
-
-/** Meshes of a one-way item shorter than this are treated as pass-through boards. */
-const ONE_WAY_MAX_PART_HEIGHT = 0.1;
 
 function isInNonCollidableItem(obj: THREE.Object3D): boolean {
   let curr: THREE.Object3D | null = obj;
@@ -142,7 +134,6 @@ export function rebuildWorldColliders(world: THREE.Object3D, cache: WorldCollide
     let isDoormat = false;
     let isCushion = false;
     let isSofa = false;
-    let inOneWayItem = false;
     let curr: THREE.Object3D | null = mesh;
     while (curr) {
       if (curr.name === 'scene-item-doormat') {
@@ -157,15 +148,9 @@ export function rebuildWorldColliders(world: THREE.Object3D, cache: WorldCollide
         isSofa = true;
         break;
       }
-      if (ONE_WAY_ITEM_NAMES.has(curr.name)) {
-        inOneWayItem = true;
-        break;
-      }
       curr = curr.parent;
     }
-    const isOneWay = inOneWayItem && worldBox.max.y - worldBox.min.y < ONE_WAY_MAX_PART_HEIGHT;
-    // Tall parts of one-way items (the wooden shelf's 4 corner posts) have no collision
-    if (inOneWayItem && !isOneWay) continue;
+    const isOneWay = Boolean(mesh.userData.oneWayPlatform);
     const sofaArmAxis: 'x' | 'z' | null = isSofa
       ? worldBox.max.x - worldBox.min.x >= worldBox.max.z - worldBox.min.z
         ? 'x'
