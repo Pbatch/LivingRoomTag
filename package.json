@@ -9,6 +9,7 @@
     "dev": "npm --workspace=living-room-tag run dev",
     "tsc": "npm --workspace=@render/scene-shared run tsc && npm --workspace=living-room-tag run tsc",
     "lint": "npm --workspace=@render/scene-shared run lint && npm --workspace=living-room-tag run lint",
+    "test": "npm --workspace=@render/scene-shared run test && npm --workspace=living-room-tag run test",
     "build": "npm --workspace=@render/scene-shared run tsc && npm --workspace=living-room-tag run build"
   }
 }

@@ -7,10 +7,14 @@ import {
 } from 'trystero';
 import {
   defaultNameForCharacter,
-  otherCharacterId,
   type PlayableCharacterId,
 } from '../components/PlantCharacter';
 import type { TagGameState } from '../tag/tagGame';
+import {
+  hasDiscreteStateChange,
+  hasSignificantPoseChange,
+  rankAdmittedPeers,
+} from './roomSync';
 import {
   buildInviteUrl,
   clearSavedPlayerName,
@@ -26,7 +30,9 @@ import type {
   MultiplayerStatus,
   PlayerPosePacket,
   RemotePlayerLiveState,
+  RoomFxEvent,
   SharedRoomState,
+  TagCatchClaimPacket,
 } from './types';
 
 const APP_ID = 'render-living-room-explorer-v2';
@@ -51,6 +57,8 @@ export interface UseMultiplayerRoomOptions {
   onRemoteRoomState: (nextState: SharedRoomState) => void;
   initialTagState: TagGameState;
   onRemoteTagState: (nextState: TagGameState) => void;
+  onRemoteFxEvent?: (event: RoomFxEvent) => void;
+  onRemoteCatchClaim?: (claim: TagCatchClaimPacket, peerId: string) => void;
 }
 
 export interface MultiplayerController {
@@ -73,43 +81,8 @@ export interface MultiplayerController {
   publishLocalPose: (pose: PlayerPosePacket) => void;
   broadcastRoomState: (nextState: SharedRoomState) => void;
   broadcastTagState: (nextState: TagGameState) => void;
-}
-
-function hasSignificantPoseChange(
-  prev: PlayerPosePacket | null,
-  next: PlayerPosePacket,
-): boolean {
-  if (!prev) return true;
-  if (
-    prev.characterId !== next.characterId ||
-    prev.name !== next.name ||
-    prev.grounded !== next.grounded ||
-    prev.crouching !== next.crouching ||
-    prev.sliding !== next.sliding ||
-    Boolean(prev.inClosedCompartment) !== Boolean(next.inClosedCompartment)
-  ) {
-    return true;
-  }
-  const dx = next.x - prev.x;
-  const dy = next.y - prev.y;
-  const dz = next.z - prev.z;
-  const dyaw = Math.abs(next.yaw - prev.yaw);
-  return dx * dx + dy * dy + dz * dz > 1e-6 || dyaw > 0.005;
-}
-
-function hasDiscreteStateChange(
-  prev: PlayerPosePacket | null,
-  next: PlayerPosePacket,
-): boolean {
-  if (!prev) return true;
-  return (
-    prev.characterId !== next.characterId ||
-    prev.name !== next.name ||
-    prev.grounded !== next.grounded ||
-    prev.crouching !== next.crouching ||
-    prev.sliding !== next.sliding ||
-    Boolean(prev.inClosedCompartment) !== Boolean(next.inClosedCompartment)
-  );
+  broadcastFxEvent: (event: RoomFxEvent) => void;
+  sendCatchClaim: (claim: TagCatchClaimPacket) => void;
 }
 
 export function useMultiplayerRoom({
@@ -117,6 +90,8 @@ export function useMultiplayerRoom({
   onRemoteRoomState,
   initialTagState,
   onRemoteTagState,
+  onRemoteFxEvent,
+  onRemoteCatchClaim,
 }: UseMultiplayerRoomOptions): MultiplayerController {
   const [roomCode, setRoomCode] = useState<string | null>(() => getRoomCodeFromUrl());
   const [status, setStatus] = useState<MultiplayerStatus>(() =>
@@ -140,6 +115,8 @@ export function useMultiplayerRoom({
   const admittedPeerIdsRef = useRef<string[]>([]);
   const roomRef = useRef<Room | null>(null);
   const poseActionRef = useRef<MessageAction<PlayerPosePacket> | null>(null);
+  const fxActionRef = useRef<MessageAction<RoomFxEvent> | null>(null);
+  const catchActionRef = useRef<MessageAction<TagCatchClaimPacket> | null>(null);
   const sharedStateRef = useRef<SharedState<SharedRoomState> | null>(null);
   const tagStateRef = useRef<SharedState<TagGameState> | null>(null);
   const selfPeerIdRef = useRef<string | null>(null);
@@ -150,11 +127,15 @@ export function useMultiplayerRoom({
   const initialRoomStateRef = useRef(initialRoomState);
   const onRemoteTagStateRef = useRef(onRemoteTagState);
   const initialTagStateRef = useRef(initialTagState);
+  const onRemoteFxEventRef = useRef(onRemoteFxEvent);
+  const onRemoteCatchClaimRef = useRef(onRemoteCatchClaim);
 
   onRemoteRoomStateRef.current = onRemoteRoomState;
   initialRoomStateRef.current = initialRoomState;
   onRemoteTagStateRef.current = onRemoteTagState;
   initialTagStateRef.current = initialTagState;
+  onRemoteFxEventRef.current = onRemoteFxEvent;
+  onRemoteCatchClaimRef.current = onRemoteCatchClaim;
 
   const setPlayerName = useCallback((rawName: string) => {
     const cleaned = rawName.trim().slice(0, 18);
@@ -202,6 +183,10 @@ export function useMultiplayerRoom({
 
     const poseAction = room.makeAction<PlayerPosePacket>('pose');
     poseActionRef.current = poseAction;
+    const fxAction = room.makeAction<RoomFxEvent>('room-fx');
+    fxActionRef.current = fxAction;
+    const catchAction = room.makeAction<TagCatchClaimPacket>('tag-catch');
+    catchActionRef.current = catchAction;
     const helloAction = room.makeAction<HelloPacket>('hello');
 
     // Local-clock time at which each peer (and we) joined, used to enforce MAX_PLAYERS:
@@ -219,14 +204,15 @@ export function useMultiplayerRoom({
     };
 
     const recomputeAdmitted = () => {
-      const selfId = selfPeerIdRef.current ?? '';
-      const ranked = [
-        { peerId: selfId, at: joinedAt, isSelf: true },
-        ...[...peerJoinedAt].map(([peerId, at]) => ({ peerId, at, isSelf: false })),
-      ].sort((a, b) => a.at - b.at || a.peerId.localeCompare(b.peerId));
-      const admitted = ranked.slice(0, MAX_PLAYERS);
+      const result = rankAdmittedPeers({
+        selfPeerId: selfPeerIdRef.current ?? '',
+        selfJoinedAt: joinedAt,
+        peerJoinedAt,
+        peerCharacterIds,
+        maxPlayers: MAX_PLAYERS,
+      });
 
-      if (!admitted.some((entry) => entry.isSelf)) {
+      if (!result.admitted) {
         cancelled = true;
         setErrorMessage(`That room is full (max ${MAX_PLAYERS} players).`);
         setRoomCodeInUrl(null);
@@ -234,28 +220,23 @@ export function useMultiplayerRoom({
         return;
       }
 
-      // The earliest player keeps their character and acts as host; the second takes the other one
-      const first = admitted[0];
-      setIsHost(Boolean(first?.isSelf));
-      if (!first.isSelf) {
-        const firstCharacter = peerCharacterIds.get(first.peerId);
-        if (firstCharacter) {
-          const assigned = otherCharacterId(firstCharacter);
-          characterIdRef.current = assigned;
-          setCharacterId(assigned);
-          const latestPose = lastLocalPoseRef.current;
-          if (latestPose) {
-            lastLocalPoseRef.current = {
-              ...latestPose,
-              characterId: assigned,
-              name: customPlayerNameRef.current ?? defaultNameForCharacter(assigned),
-            };
-          }
+      setIsHost(result.isHost);
+      if (result.assignedCharacterId) {
+        const assigned = result.assignedCharacterId;
+        characterIdRef.current = assigned;
+        setCharacterId(assigned);
+        const latestPose = lastLocalPoseRef.current;
+        if (latestPose) {
+          lastLocalPoseRef.current = {
+            ...latestPose,
+            characterId: assigned,
+            name: customPlayerNameRef.current ?? defaultNameForCharacter(assigned),
+          };
         }
       }
 
       const previous = admittedPeerIdsRef.current;
-      const next = admitted.filter((entry) => !entry.isSelf).map((entry) => entry.peerId);
+      const next = result.remotePeerIds;
       admittedPeerIdsRef.current = next;
       for (const peerId of remotePosesRef.current.keys()) {
         if (!next.includes(peerId)) remotePosesRef.current.delete(peerId);
@@ -300,6 +281,18 @@ export function useMultiplayerRoom({
         peerId,
         lastSeenAt: performance.now(),
       });
+    });
+
+    const unsubFx = fxAction.onMessage((event, { peerId }) => {
+      if (cancelled) return;
+      if (!admittedPeerIdsRef.current.includes(peerId)) return;
+      onRemoteFxEventRef.current?.(event);
+    });
+
+    const unsubCatch = catchAction.onMessage((claim, { peerId }) => {
+      if (cancelled) return;
+      if (!admittedPeerIdsRef.current.includes(peerId)) return;
+      onRemoteCatchClaimRef.current?.(claim, peerId);
     });
 
     const unsubHello = helloAction.onMessage((packet, { peerId }) => {
@@ -365,6 +358,8 @@ export function useMultiplayerRoom({
     return () => {
       cancelled = true;
       unsubPose();
+      unsubFx();
+      unsubCatch();
       unsubHello();
       unsubRoomState();
       unsubTagState();
@@ -373,6 +368,8 @@ export function useMultiplayerRoom({
       unsubError();
       roomRef.current = null;
       poseActionRef.current = null;
+      fxActionRef.current = null;
+      catchActionRef.current = null;
       sharedStateRef.current = null;
       tagStateRef.current = null;
       selfPeerIdRef.current = null;
@@ -452,6 +449,24 @@ export function useMultiplayerRoom({
     });
   }, []);
 
+  const broadcastFxEvent = useCallback((event: RoomFxEvent) => {
+    const action = fxActionRef.current;
+    const targets = admittedPeerIdsRef.current;
+    if (!action || targets.length === 0) return;
+    void action.send(event, { target: targets }).catch(() => {
+      // Ignore transient WebRTC send errors
+    });
+  }, []);
+
+  const sendCatchClaim = useCallback((claim: TagCatchClaimPacket) => {
+    const action = catchActionRef.current;
+    const targets = admittedPeerIdsRef.current;
+    if (!action || targets.length === 0) return;
+    void action.send(claim, { target: targets }).catch(() => {
+      // Ignore transient WebRTC send errors
+    });
+  }, []);
+
   return {
     roomCode,
     inviteUrl: roomCode ? buildInviteUrl(roomCode) : null,
@@ -470,5 +485,7 @@ export function useMultiplayerRoom({
     publishLocalPose,
     broadcastRoomState,
     broadcastTagState,
+    broadcastFxEvent,
+    sendCatchClaim,
   };
 }

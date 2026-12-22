@@ -3,7 +3,11 @@ import type { BotCanvasConfig } from '../components/GameCanvas';
 import type { TagHudInfo } from '../components/GameHud';
 import { defaultNameForCharacter, otherCharacterId } from '../components/PlantCharacter';
 import { BOT_PEER_ID, LOCAL_SOLO_PEER_ID } from '../components/TagBot';
-import type { PlayerPosePacket, RemotePlayerLiveState } from '../multiplayer/types';
+import type {
+  PlayerPosePacket,
+  RemotePlayerLiveState,
+  TagCatchClaimPacket,
+} from '../multiplayer/types';
 import type { MultiplayerController } from '../multiplayer/useMultiplayerRoom';
 import {
   computeLiveTimes,
@@ -45,6 +49,7 @@ export interface TagMatchController {
   remotePosesRef: React.RefObject<Map<string, RemotePlayerLiveState>>;
   tagHud: TagHudInfo;
   applyRemoteTagState: (nextState: TagGameState) => void;
+  handleRemoteCatchClaim: (claim: TagCatchClaimPacket, senderPeerId: string) => void;
   handleCatchHider: () => void;
   startBotMode: () => void;
   exitBotMode: () => void;
@@ -206,8 +211,27 @@ export function useTagMatch({
   );
 
   const handleCatchHider = useCallback(() => {
-    triggerRoundCatch(selfPeerId);
-  }, [triggerRoundCatch, selfPeerId]);
+    const current = tagGameRef.current;
+    if (current.phase !== 'chasing' || !selfPeerId || current.chaserPeerId !== selfPeerId) {
+      return;
+    }
+    if (isHost) {
+      triggerRoundCatch(selfPeerId);
+    } else {
+      // Defer to the host so baseTimes are snapshotted authoritatively on one clock
+      multiplayer.sendCatchClaim({ turnNonce: current.turnNonce });
+    }
+  }, [isHost, multiplayer, selfPeerId, triggerRoundCatch]);
+
+  const handleRemoteCatchClaim = useCallback(
+    (claim: TagCatchClaimPacket, senderPeerId: string) => {
+      if (!isHost || botMode) return;
+      const current = tagGameRef.current;
+      if (current.turnNonce !== claim.turnNonce) return;
+      triggerRoundCatch(senderPeerId);
+    },
+    [isHost, botMode, triggerRoundCatch],
+  );
 
   const handleBotCatchPlayer = useCallback(() => {
     triggerRoundCatch(BOT_PEER_ID);
@@ -258,11 +282,24 @@ export function useTagMatch({
       : null;
 
   const localSpawn = selfPeerId ? (tagGame.spawns[selfPeerId] ?? null) : null;
+  const localSpawnX = localSpawn?.x;
+  const localSpawnY = localSpawn?.y;
+  const localSpawnZ = localSpawn?.z;
+  const localSpawnYaw = localSpawn?.yaw;
   const botSpawn = botMode ? (tagGame.spawns[BOT_PEER_ID] ?? null) : null;
   const teleportTarget = useMemo(
     () =>
-      tagGame.turnNonce > 0 && localSpawn ? { nonce: tagGame.turnNonce, spawn: localSpawn } : null,
-    [tagGame.turnNonce, localSpawn],
+      tagGame.turnNonce > 0 &&
+      localSpawnX !== undefined &&
+      localSpawnY !== undefined &&
+      localSpawnZ !== undefined &&
+      localSpawnYaw !== undefined
+        ? {
+            nonce: tagGame.turnNonce,
+            spawn: { x: localSpawnX, y: localSpawnY, z: localSpawnZ, yaw: localSpawnYaw },
+          }
+        : null,
+    [tagGame.turnNonce, localSpawnX, localSpawnY, localSpawnZ, localSpawnYaw],
   );
 
   const opponentCharacterId = otherCharacterId(multiplayer.characterId);
@@ -334,6 +371,7 @@ export function useTagMatch({
     remotePosesRef,
     tagHud,
     applyRemoteTagState,
+    handleRemoteCatchClaim,
     handleCatchHider,
     startBotMode,
     exitBotMode,

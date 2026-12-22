@@ -28,3 +28,11 @@ export interface RemotePlayerLiveState extends PlayerPosePacket {
 }
 
 export type MultiplayerStatus = 'offline' | 'connecting' | 'waiting' | 'connected' | 'error';
+
+export type RoomFxEvent =
+  | { type: 'cushion-bounce'; cushionId: string }
+  | { type: 'pigeon-flight'; pickupPos: [number, number, number] };
+
+export interface TagCatchClaimPacket {
+  turnNonce: number;
+}

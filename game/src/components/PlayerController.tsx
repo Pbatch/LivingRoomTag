@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { RoomConfig } from '@render/scene-shared';
+import type { RoomConfig, Vec3 } from '@render/scene-shared';
 import {
   applyThirdPersonCamera,
   CAMERA_DISTANCE,
@@ -14,18 +14,24 @@ import {
 } from '../camera/followCamera';
 import { applyPoseToAvatar, createCharacterMotionState } from '../character/actorPose';
 import {
+  type BounceLanding,
+  computeAirborneShadowDrop,
+  computeTableBounceTrajectory,
+  isInsideSideTableBox,
+  isStandingOnDoormat,
+  updateAndFindContainingCompartment,
+} from '../character/playerHelpers';
+import {
   CHARACTER_HEIGHT,
   CHARACTER_RADIUS,
   createPhysicsScratch,
   CROUCH_HEIGHT,
-  GRAVITY,
   isBlockedOverhead,
   stepCharacterPhysics,
   tryLedgeCatch,
 } from '../collision/capsulePhysics';
 import {
   capsuleOverlapsSolid,
-  type CompartmentEntry,
   refreshCompartmentColliders,
   segmentHitsSolid,
   type WorldColliderCache,
@@ -37,20 +43,14 @@ import {
   type Interactable,
   type InteractContext,
 } from '../interactions/interactables';
+import { damp, dampAngle } from '../math/damp';
 import type { PlayerPosePacket, RemotePlayerLiveState } from '../multiplayer/types';
 import { type SpawnPoint, TAG_PROXIMITY_DIST } from '../tag/tagGame';
 import type { ReplayPlaybackState } from './EndOfRoundReplay';
 import type { PigeonCarryState } from './PigeonFlight';
 import { PlantCharacter, type PlayableCharacterId } from './PlantCharacter';
 
-/** World-space top surface a cushion bounce lands on (axis-aligned, already inset). */
-export interface BounceLanding {
-  x: number;
-  y: number;
-  z: number;
-  halfX: number;
-  halfZ: number;
-}
+export type { BounceLanding } from '../character/playerHelpers';
 
 export interface PlayerControllerProps {
   room: RoomConfig;
@@ -83,9 +83,13 @@ export interface PlayerControllerProps {
   bounceKind: CushionBounceKind;
   /** Pigeon flight state: while `carrying`, the character is pinned to `carryPos`. */
   carryRef: React.RefObject<PigeonCarryState>;
+  /** Position of the slatted wooden side-table box, used to detect hiding inside it. */
+  sideTablePos?: Vec3 | null;
   onInteractKeyChange: (key: string | null) => void;
   /** Fires when the character climbs into / out of a sofa or coffee table drawer's cavity. */
   onCompartmentChange?: (drawerId: DrawerId | null) => void;
+  /** Fires when the character climbs into / out of the wooden side-table box. */
+  onSideTableBoxChange?: (inside: boolean) => void;
   onLocalPoseUpdate?: (pose: PlayerPosePacket) => void;
 }
 
@@ -108,8 +112,6 @@ const BOUNCE_APEX_HEIGHT = 0.42;
 /** Upward launch speed from a flat striped cushion (apex ≈ 1.38 m, right at the light switch). */
 const VERTICAL_BOOST_VELOCITY = 4.35;
 
-const DOWN = new THREE.Vector3(0, -1, 0);
-
 export function PlayerController({
   room,
   colliderCacheRef,
@@ -131,8 +133,10 @@ export function PlayerController({
   bounceNonce,
   bounceKind,
   carryRef,
+  sideTablePos = null,
   onInteractKeyChange,
   onCompartmentChange,
+  onSideTableBoxChange,
   onLocalPoseUpdate,
 }: PlayerControllerProps) {
   const { camera } = useThree();
@@ -162,6 +166,7 @@ export function PlayerController({
   // Camera / shadow rays only use the nearest hit: stop each mesh's BVH walk at its first hit
   const raycasterRef = useRef(Object.assign(new THREE.Raycaster(), { firstHitOnly: true }));
   const insideCompartmentRef = useRef<DrawerId | null>(null);
+  const insideSideTableBoxRef = useRef(false);
   /** Whether last frame ran in drawer mode (furniture meshes ignored). */
   const drawerModeRef = useRef(false);
   const cameraMeshesRef = useRef<THREE.Object3D[]>([]);
@@ -199,6 +204,7 @@ export function PlayerController({
   const onCatchHiderRef = useRef(onCatchHider);
   onCatchHiderRef.current = onCatchHider;
   const catchFiredForNonceRef = useRef<number>(-1);
+  const lastTeleportNonceRef = useRef<number>(0);
   const tempLocalPos = useRef(new THREE.Vector3());
   const tempCarry = useRef(new THREE.Vector3());
 
@@ -216,7 +222,13 @@ export function PlayerController({
 
   // Teleport character to an explicit corner spawn point (tag match start / role reversal)
   useEffect(() => {
-    if (!teleportTarget || teleportTarget.nonce === 0) return;
+    if (!teleportTarget || teleportTarget.nonce === 0) {
+      lastTeleportNonceRef.current = 0;
+      catchFiredForNonceRef.current = -1;
+      return;
+    }
+    if (lastTeleportNonceRef.current === teleportTarget.nonce) return;
+    lastTeleportNonceRef.current = teleportTarget.nonce;
     const { spawn } = teleportTarget;
     posRef.current.set(spawn.x, spawn.y, spawn.z);
     velRef.current.set(0, 0, 0);
@@ -229,9 +241,11 @@ export function PlayerController({
     bounceRef.current.active = false;
     drawerModeRef.current = false;
     insideCompartmentRef.current = null;
+    insideSideTableBoxRef.current = false;
     carryRef.current.phase = 'idle';
     onCompartmentChange?.(null);
-  }, [teleportTarget, carryRef, onCompartmentChange]);
+    onSideTableBoxChange?.(false);
+  }, [teleportTarget, carryRef, onCompartmentChange, onSideTableBoxChange]);
 
   // Cushion trampoline: either boost straight up (striped cushions) or arc onto the coffee table
   useEffect(() => {
@@ -245,22 +259,11 @@ export function PlayerController({
       return;
     }
     if (!bounceLanding) return;
-    const pos = posRef.current;
-    const targetX = THREE.MathUtils.clamp(
-      pos.x,
-      bounceLanding.x - bounceLanding.halfX,
-      bounceLanding.x + bounceLanding.halfX,
+    const { vx, vy, vz, duration } = computeTableBounceTrajectory(
+      posRef.current,
+      bounceLanding,
+      BOUNCE_APEX_HEIGHT,
     );
-    const targetZ = THREE.MathUtils.clamp(
-      pos.z,
-      bounceLanding.z - bounceLanding.halfZ,
-      bounceLanding.z + bounceLanding.halfZ,
-    );
-    const apex = Math.max(pos.y, bounceLanding.y) + BOUNCE_APEX_HEIGHT;
-    const vy = Math.sqrt(2 * GRAVITY * (apex - pos.y));
-    const duration = vy / GRAVITY + Math.sqrt((2 * (apex - bounceLanding.y)) / GRAVITY);
-    const vx = (targetX - pos.x) / duration;
-    const vz = (targetZ - pos.z) / duration;
     bounceRef.current = { active: true, vx, vz, elapsed: 0, duration };
     velRef.current.y = vy;
     groundedRef.current = false;
@@ -328,38 +331,22 @@ export function PlayerController({
     refreshCompartmentColliders(entries);
 
     // Is the character inside a drawer's cavity? If so, ride along as it slides.
-    let insideCompartment: CompartmentEntry | null = null;
-    for (let i = 0; i < compartments.length; i += 1) {
-      const comp = compartments[i];
-      const group = comp.group;
-      group.updateWorldMatrix(true, false);
-      if (comp.hasPrev && !insideCompartment) {
-        const local = tempLocalPos.current.copy(posRef.current).applyMatrix4(comp.prevInvMatrix);
-        const { innerHalfWidth, innerHalfDepth, height } = comp.cavity;
-        if (
-          Math.abs(local.x) <= innerHalfWidth &&
-          Math.abs(local.z) <= innerHalfDepth &&
-          local.y >= -0.04 &&
-          // Feet never rise above the drawer walls while inside (the cavity ceiling is lower
-          // still); no slack above, or the coffee table's middle shelf (feet ≈ 0.133 above the
-          // drawer base, wall tops at 0.106) would count as inside a shut drawer.
-          local.y <= height
-        ) {
-          insideCompartment = comp;
-          const carry = tempCarry.current.setFromMatrixPosition(group.matrixWorld);
-          carry.sub(comp.prevWorldPos);
-          posRef.current.add(carry);
-        }
-      }
-      comp.prevInvMatrix.copy(group.matrixWorld).invert();
-      comp.prevWorldPos.setFromMatrixPosition(group.matrixWorld);
-      comp.hasPrev = true;
-    }
+    const insideCompartment = updateAndFindContainingCompartment(
+      compartments,
+      posRef.current,
+      tempLocalPos.current,
+      tempCarry.current,
+    );
 
     const insideId = insideCompartment?.drawerId ?? null;
     if (insideId !== insideCompartmentRef.current) {
       insideCompartmentRef.current = insideId;
       onCompartmentChange?.(insideId);
+    }
+    const insideBox = isInsideSideTableBox(posRef.current, sideTablePos);
+    if (insideBox !== insideSideTableBoxRef.current) {
+      insideSideTableBoxRef.current = insideBox;
+      onSideTableBoxChange?.(insideBox);
     }
     const compartmentProgress =
       typeof insideCompartment?.group.userData.openProgress === 'number'
@@ -421,24 +408,7 @@ export function PlayerController({
     }
 
     // Check if the character is currently standing on the coir doormat
-    let onDoormat = false;
-    if (groundedRef.current) {
-      for (let i = 0; i < entries.length; i += 1) {
-        const entry = entries[i];
-        if (!entry.isDoormat) continue;
-        const b = entry.worldBox;
-        if (
-          posRef.current.x >= b.min.x &&
-          posRef.current.x <= b.max.x &&
-          posRef.current.z >= b.min.z &&
-          posRef.current.z <= b.max.z &&
-          posRef.current.y <= b.max.y + 0.04
-        ) {
-          onDoormat = true;
-          break;
-        }
-      }
-    }
+    const onDoormat = groundedRef.current && isStandingOnDoormat(entries, posRef.current);
 
     // Hold K to crouch; pressing K mid-jump starts a slide (keep holding K to carry it on landing)
     const wantsCrouch = !locked && keys.has('KeyK');
@@ -502,16 +472,10 @@ export function PlayerController({
 
     if (isSlidingRef.current) {
       const targetFacing = Math.atan2(slideDirRef.current.x, slideDirRef.current.z);
-      let angleDiff = targetFacing - facingYawRef.current;
-      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-      facingYawRef.current += angleDiff * (1 - Math.exp(-16 * dt));
+      facingYawRef.current = dampAngle(facingYawRef.current, targetFacing, 16, dt);
     } else if (hasInput) {
       const targetFacing = Math.atan2(wishDir.x, wishDir.z);
-      let angleDiff = targetFacing - facingYawRef.current;
-      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-      facingYawRef.current += angleDiff * (1 - Math.exp(-14 * dt));
+      facingYawRef.current = dampAngle(facingYawRef.current, targetFacing, 14, dt);
     }
 
     const baseSpeed = (activeCrouch ? CROUCH_SPEED : WALK_SPEED) * speedMultiplier;
@@ -613,29 +577,17 @@ export function PlayerController({
     const horizSpeed = Math.hypot(dx, dz) / Math.max(dt, 0.0001);
 
     // Airborne blob shadow projection (single downward ray only when in the air)
-    let shadowDrop = 0;
     const raycaster = raycasterRef.current;
-    if (!isGroundedThisFrame) {
-      const shadowBox = physScratch.box;
-      shadowBox.min.set(posRef.current.x - 0.08, -0.05, posRef.current.z - 0.08);
-      shadowBox.max.set(posRef.current.x + 0.08, posRef.current.y + 0.08, posRef.current.z + 0.08);
-
-      const shadowCandidates = cameraMeshesRef.current;
-      shadowCandidates.length = 0;
-      for (let i = 0; i < entries.length; i += 1) {
-        if (entries[i].isCompartmentModeOnly) continue;
-        if (entries[i].worldBox.intersectsBox(shadowBox)) {
-          shadowCandidates.push(entries[i].mesh);
-        }
-      }
-
-      physScratch.rayOrigin.set(posRef.current.x, posRef.current.y + 0.04, posRef.current.z);
-      raycaster.set(physScratch.rayOrigin, DOWN);
-      raycaster.far = posRef.current.y + 0.1;
-      const shadowHits = raycaster.intersectObjects(shadowCandidates, false);
-      const supportY = shadowHits.length > 0 ? Math.max(0, shadowHits[0].point.y) : 0;
-      shadowDrop = Math.max(0, posRef.current.y - supportY);
-    }
+    const shadowDrop = isGroundedThisFrame
+      ? 0
+      : computeAirborneShadowDrop(
+          entries,
+          posRef.current,
+          raycaster,
+          physScratch.box,
+          physScratch.rayOrigin,
+          cameraMeshesRef.current,
+        );
 
     // Update character transform & animation state
     if (characterGroupRef.current) {
@@ -732,11 +684,7 @@ export function PlayerController({
 
     // --- Third-person follow camera with ray-based wall & furniture distance shortening ---
     const targetPivotY = activeCrouch ? CROUCH_CAMERA_PIVOT_Y : CAMERA_PIVOT_Y;
-    cameraPivotYRef.current = THREE.MathUtils.lerp(
-      cameraPivotYRef.current,
-      targetPivotY,
-      1 - Math.exp(-12 * dt),
-    );
+    cameraPivotYRef.current = damp(cameraPivotYRef.current, targetPivotY, 12, dt);
     const pivot = tempVecA.current.set(
       posRef.current.x,
       posRef.current.y + cameraPivotYRef.current,
@@ -758,11 +706,7 @@ export function PlayerController({
 
     // Pull in quickly on collision, ease out smoothly when space opens up
     const distRate = targetDist < cameraDistRef.current ? 26 : 10;
-    cameraDistRef.current = THREE.MathUtils.lerp(
-      cameraDistRef.current,
-      targetDist,
-      1 - Math.exp(-distRate * dt),
-    );
+    cameraDistRef.current = damp(cameraDistRef.current, targetDist, distRate, dt);
 
     applyThirdPersonCamera(camera, pivot, camOffset, cameraDistRef.current, camYaw, camPitch);
     if (localCameraRef) {

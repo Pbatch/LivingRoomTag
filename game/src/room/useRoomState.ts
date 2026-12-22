@@ -3,34 +3,26 @@ import type { SceneManifest } from '@render/scene-shared';
 import type { DrawerId } from '../interactions/interactables';
 import type { SharedRoomState } from '../multiplayer/types';
 import type { TagPhase } from '../tag/tagGame';
+import {
+  computeEffectiveLightsOn,
+  INITIAL_LIGHTS_ON,
+  isPlayerShutIn,
+  type NormalizedRoomState,
+  normalizeRoomState,
+  syncManifestLights,
+} from './roomStateUtils';
 
-/**
- * Toggled lights by item id. Anything absent uses the phase default:
- * ON in the single-player lobby (before a match starts), OFF during an active match.
- */
-const INITIAL_LIGHTS_ON: Record<string, boolean> = {};
-
-export const INITIAL_SHARED_ROOM_STATE: SharedRoomState = {
-  lightsOn: INITIAL_LIGHTS_ON,
-  closedCurtains: {},
-  openSofaDrawers: { left: false, right: false },
-  openTableDrawers: { left: false, right: false },
-  sideTableLidOpen: false,
-};
-
-export interface NormalizedRoomState {
-  lightsOn: Record<string, boolean>;
-  closedCurtains: Record<string, boolean>;
-  openSofaDrawers: { left: boolean; right: boolean };
-  openTableDrawers: { left: boolean; right: boolean };
-  sideTableLidOpen: boolean;
-}
+export {
+  INITIAL_SHARED_ROOM_STATE,
+  type NormalizedRoomState,
+} from './roomStateUtils';
 
 export interface UseRoomStateOptions {
   manifest: SceneManifest | null;
   setManifest: React.Dispatch<React.SetStateAction<SceneManifest | null>>;
   tagPhase: TagPhase;
   insideCompartment: DrawerId | null;
+  insideSideTableBox?: boolean;
   broadcastRoomState: (nextState: SharedRoomState) => void;
 }
 
@@ -54,6 +46,7 @@ export function useRoomState({
   setManifest,
   tagPhase,
   insideCompartment,
+  insideSideTableBox = false,
   broadcastRoomState,
 }: UseRoomStateOptions): RoomStateController {
   const [roomState, setRoomState] = useState<NormalizedRoomState>({
@@ -78,19 +71,7 @@ export function useRoomState({
   );
 
   const applyRemoteRoomState = useCallback((nextState: SharedRoomState) => {
-    const normalized: NormalizedRoomState = {
-      lightsOn: nextState.lightsOn ?? INITIAL_LIGHTS_ON,
-      closedCurtains: nextState.closedCurtains ?? {},
-      openSofaDrawers: {
-        left: Boolean(nextState.openSofaDrawers?.left),
-        right: Boolean(nextState.openSofaDrawers?.right),
-      },
-      openTableDrawers: {
-        left: Boolean(nextState.openTableDrawers?.left),
-        right: Boolean(nextState.openTableDrawers?.right),
-      },
-      sideTableLidOpen: Boolean(nextState.sideTableLidOpen),
-    };
+    const normalized = normalizeRoomState(nextState);
     roomStateRef.current = normalized;
     setRoomState(normalized);
   }, []);
@@ -100,28 +81,12 @@ export function useRoomState({
   // and all forced ON during the end-of-round freeze-frame.
   const isManifestLoaded = manifest !== null;
   const defaultLightOn = tagPhase === 'lobby';
-  const forceAllLightsOn = tagPhase === 'round-end' || tagPhase === 'finished';
   const { lightsOn } = roomState;
 
   useEffect(() => {
     if (!isManifestLoaded) return;
-    setManifest((prev) => {
-      if (!prev) return prev;
-      const isOn = (id: string) => forceAllLightsOn || (lightsOn[id] ?? defaultLightOn);
-      const needsUpdate = prev.items.some(
-        (item) => item.light && item.light.enabled !== isOn(item.id),
-      );
-      if (!needsUpdate) return prev;
-      return {
-        ...prev,
-        items: prev.items.map((item) =>
-          item.light && item.light.enabled !== isOn(item.id)
-            ? { ...item, light: { ...item.light, enabled: isOn(item.id) } }
-            : item,
-        ),
-      };
-    });
-  }, [isManifestLoaded, lightsOn, defaultLightOn, forceAllLightsOn, setManifest]);
+    setManifest((prev) => (prev ? syncManifestLights(prev, lightsOn, tagPhase) : prev));
+  }, [isManifestLoaded, lightsOn, tagPhase, setManifest]);
 
   // Hold the loading screen until the manifest's lights first match the initial state, so the
   // room never flashes half-lit for a frame (scene.json has the lamps off and ceiling lights on)
@@ -136,13 +101,10 @@ export function useRoomState({
   }
 
   // Effective on/off for every item with a light (for HUD prompts)
-  const effectiveLightsOn = useMemo<Record<string, boolean>>(() => {
-    const result: Record<string, boolean> = {};
-    for (const item of manifest?.items ?? []) {
-      if (item.light) result[item.id] = lightsOn[item.id] ?? defaultLightOn;
-    }
-    return result;
-  }, [manifest, lightsOn, defaultLightOn]);
+  const effectiveLightsOn = useMemo<Record<string, boolean>>(
+    () => computeEffectiveLightsOn(manifest, lightsOn, tagPhase),
+    [manifest, lightsOn, tagPhase],
+  );
   const effectiveLightsOnRef = useRef(effectiveLightsOn);
   effectiveLightsOnRef.current = effectiveLightsOn;
 
@@ -225,11 +187,7 @@ export function useRoomState({
     commitRoomPatch({ lightsOn: INITIAL_LIGHTS_ON });
   }, [commitRoomPatch]);
 
-  const isShutIn =
-    (insideCompartment === 'sofa-left' && !roomState.openSofaDrawers.left) ||
-    (insideCompartment === 'sofa-right' && !roomState.openSofaDrawers.right) ||
-    (insideCompartment === 'table-left' && !roomState.openTableDrawers.left) ||
-    (insideCompartment === 'table-right' && !roomState.openTableDrawers.right);
+  const isShutIn = isPlayerShutIn(insideCompartment, roomState, insideSideTableBox);
 
   return {
     roomState,

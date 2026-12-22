@@ -18,8 +18,10 @@ interface CurtainAssemblyProps {
   closed?: boolean;
 }
 
+const CLOSED_PLEAT_DEPTH_SCALE = 0.55;
+
 interface CurtainPanelGeometryParams {
-  panelWidth: number;
+  closedWidth: number;
   panelHeight: number;
   tileWidth: number;
   tileHeight: number;
@@ -29,16 +31,17 @@ interface CurtainPanelGeometryParams {
 }
 
 /**
- * Builds a realistic gathered pencil-pleat curtain BufferGeometry with arc-length UVs
- * so floral/patterned fabric prints wrap naturally into and around the vertical folds.
+ * Builds a realistic gathered pencil-pleat curtain BufferGeometry at its closed span width
+ * with arc-length UVs so floral/patterned fabric prints wrap naturally into and around the
+ * vertical folds both when drawn closed and when gathered open.
  *
  * Local coordinates:
- * - X in [-panelWidth/2, +panelWidth/2] (flaring slightly toward the bottom hem)
+ * - X in [-closedWidth/2, +closedWidth/2] (flaring slightly toward the bottom hem)
  * - Y in [0, panelHeight] (0 = bottom hem, panelHeight = top of pencil-pleat heading)
- * - Z centered at 0 (pleats undulate in [-0.045, +0.045] m)
+ * - Z centered at 0 (pleats undulate in [-0.045, +0.045] m when open, scaled by CLOSED_PLEAT_DEPTH_SCALE when closed)
  */
 function buildPleatedCurtainGeometry({
-  panelWidth,
+  closedWidth,
   panelHeight,
   tileWidth,
   tileHeight,
@@ -46,17 +49,20 @@ function buildPleatedCurtainGeometry({
   seedOffset,
   deepPencilPleat,
 }: CurtainPanelGeometryParams): THREE.BufferGeometry {
-  const segU = 48;
+  // Number of primary vertical folds scales with the full closed span (~8.5 folds per meter)
+  // so single-panel curtains don't stretch out into wide, sparse waves when drawn closed.
+  const foldCount = Math.max(5.5, Math.round(closedWidth * 8.5) + 0.5);
+  const segU = Math.max(64, Math.ceil(foldCount * 10));
   const segV = 12;
   const numVerts = (segU + 1) * (segV + 1);
 
   const positions = new Float32Array(numVerts * 3);
   const uvs = new Float32Array(numVerts * 2);
 
-  // Number of primary vertical folds scales with panel width (~18-22 folds per meter)
-  const foldCount = Math.max(5.5, Math.round(panelWidth * 18) + 0.5);
   const basePleatDepth = 0.036;
   const sideSign = side === 'left' ? 1 : -1;
+  // Cap bottom hem flare in meters so wide single-panel curtains match narrower paired panels
+  const flareAmount = Math.min(0.14, 0.14 / Math.max(closedWidth, 1.0));
 
   // Store row coordinates first so we can integrate true arc-length UVs per row
   const rowX = new Float32Array(segU + 1);
@@ -71,7 +77,7 @@ function buildPleatedCurtainGeometry({
     // body relaxes and flares gently toward floor
     const headerStart = deepPencilPleat ? 0.84 : 0.88;
     const headerBlend = THREE.MathUtils.smoothstep(vNorm, headerStart, 1.0);
-    const flareFactor = 1.0 + 0.14 * (1.0 - vNorm) ** 1.35;
+    const flareFactor = 1.0 + flareAmount * (1.0 - vNorm) ** 1.35;
     // Slight inward drape near the bottom on the opening-facing edge
     const edgeDrift = sideSign * 0.018 * (1.0 - vNorm) ** 1.6;
 
@@ -105,18 +111,18 @@ function buildPleatedCurtainGeometry({
 
       // Subtle horizontal bunching along fold crests
       const xBunch = 0.004 * Math.cos(phase) * (1.0 - headerBlend * 0.5);
-      const x = centered * panelWidth * flareFactor + edgeDrift + xBunch;
+      const x = centered * closedWidth * flareFactor + edgeDrift + xBunch;
 
       rowX[iu] = x;
       rowZ[iu] = z;
     }
 
-    // Second pass: integrate unfolded cloth arc length along X/Z for distortion-free UVs
+    // Second pass: integrate unfolded cloth arc length at closed pleat depth for distortion-free UVs
     let arcLen = 0;
     for (let iu = 0; iu <= segU; iu++) {
       if (iu > 0) {
         const dx = rowX[iu] - rowX[iu - 1];
-        const dz = rowZ[iu] - rowZ[iu - 1];
+        const dz = (rowZ[iu] - rowZ[iu - 1]) * CLOSED_PLEAT_DEPTH_SCALE;
         arcLen += Math.hypot(dx, dz);
       }
 
@@ -305,7 +311,7 @@ function SingleCurtainPanel({
   const geometry = useMemo(
     () =>
       buildPleatedCurtainGeometry({
-        panelWidth,
+        closedWidth,
         panelHeight,
         tileWidth,
         tileHeight,
@@ -313,7 +319,7 @@ function SingleCurtainPanel({
         seedOffset: side === 'left' ? 0.6 : 2.35,
         deepPencilPleat,
       }),
-    [panelWidth, panelHeight, tileWidth, tileHeight, side, deepPencilPleat],
+    [closedWidth, panelHeight, tileWidth, tileHeight, side, deepPencilPleat],
   );
 
   useEffect(() => {
@@ -321,6 +327,18 @@ function SingleCurtainPanel({
       geometry.dispose();
     };
   }, [geometry]);
+
+  useEffect(() => {
+    const group = panelGroupRef.current;
+    if (!group) return;
+    const p = progressRef.current;
+    const currentWidth = THREE.MathUtils.lerp(panelWidth, closedWidth, p);
+    group.position.x =
+      side === 'left' ? outerEdgeX + currentWidth / 2 : outerEdgeX - currentWidth / 2;
+    group.scale.x = currentWidth / closedWidth;
+    group.scale.z = THREE.MathUtils.lerp(1, CLOSED_PLEAT_DEPTH_SCALE, p);
+    appliedRef.current = p;
+  }, [panelWidth, closedWidth, outerEdgeX, side]);
 
   useFrame((_, delta) => {
     const group = panelGroupRef.current;
@@ -336,15 +354,19 @@ function SingleCurtainPanel({
     const p = progressRef.current;
     appliedRef.current = p;
     const currentWidth = THREE.MathUtils.lerp(panelWidth, closedWidth, p);
-    const scaleX = currentWidth / panelWidth;
+    const scaleX = currentWidth / closedWidth;
     const centerX = side === 'left' ? outerEdgeX + currentWidth / 2 : outerEdgeX - currentWidth / 2;
     group.position.x = centerX;
     group.scale.x = scaleX;
-    group.scale.z = THREE.MathUtils.lerp(1, 0.55, p);
+    group.scale.z = THREE.MathUtils.lerp(1, CLOSED_PLEAT_DEPTH_SCALE, p);
   });
 
   return (
-    <group ref={panelGroupRef} position={[openCenterX, bottomY, centerZ]}>
+    <group
+      ref={panelGroupRef}
+      position={[openCenterX, bottomY, centerZ]}
+      scale={[panelWidth / closedWidth, 1, 1]}
+    >
       {hasTexture ? (
         <Suspense
           fallback={

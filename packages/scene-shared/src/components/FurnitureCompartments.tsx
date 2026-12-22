@@ -3,18 +3,18 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { assetUrl } from '../assetUrl';
+import {
+  COFFEE_TABLE_DRAWER_DIMENSIONS,
+  type DrawerOpenState,
+  SOFA_DRAWER_DIMENSIONS,
+} from '../furnitureCompartments';
 import type { SceneItem } from '../types/scene';
 
-export interface DrawerOpenState {
-  left: boolean;
-  right: boolean;
-}
-
 const COMPARTMENT_TEXTURES = {
-  sofaFabric: assetUrl('/textures/compartments/sofa-fabric.jpg'),
-  sofaWood: assetUrl('/textures/compartments/sofa-drawer-wood.jpg'),
-  tableFront: assetUrl('/textures/compartments/table-walnut-front.jpg'),
-  tableInterior: assetUrl('/textures/compartments/table-walnut-interior.jpg'),
+  sofaFabric: assetUrl('/textures/compartments/sofa-fabric.webp'),
+  sofaWood: assetUrl('/textures/compartments/sofa-drawer-wood.webp'),
+  tableFront: assetUrl('/textures/compartments/table-walnut-front.webp'),
+  tableInterior: assetUrl('/textures/compartments/table-walnut-interior.webp'),
 } as const;
 
 function useConfiguredTextures<T extends Record<string, string>>(urls: T) {
@@ -34,75 +34,6 @@ function useConfiguredTextures<T extends Record<string, string>>(urls: T) {
   }, [loaded, gl]);
 
   return loaded;
-}
-
-/**
- * Sofa drawer geometry (sofa-local meters). Exported so the explorer can test whether a
- * character is inside a drawer's interior cavity (in the drawer group's local space).
- */
-export const SOFA_DRAWER_DIMENSIONS = {
-  fasciaWidth: 0.68,
-  fasciaHeight: 0.185,
-  fasciaThick: 0.028,
-  boxWidth: 0.6,
-  boxHeight: 0.16,
-  boxDepth: 0.48,
-  wallThick: 0.018,
-  floorThick: 0.016,
-  baseY: 0.014,
-  closedZ: 0.205,
-  slideDist: 0.44,
-} as const;
-
-/**
- * Coffee table drawer geometry (table-local meters, before the table's Y scale). The drawers
- * sit in the table's lower bay: bottom shelf underside y ≈ 0.0795, top y ≈ 0.088, middle shelf
- * underside y ≈ 0.2015, front face at z ≈ 0.24 (in the drawers' PI-rotated frame).
- * The drawers rest on the bottom shelf (never below its underside) so a crouching character
- * fits under the table, and under a drawer pulled open.
- * Closed, the fascia front sits flush with the shelf fronts (closedZ + boxDepth / 2 +
- * fasciaThick = frontZ), leaving no lip to perch on; fully open lands at closedZ + slideDist.
- */
-export const COFFEE_TABLE_DRAWER_DIMENSIONS = {
-  fasciaWidth: 0.345,
-  fasciaHeight: 0.113,
-  fasciaThick: 0.018,
-  boxWidth: 0.312,
-  boxHeight: 0.106,
-  boxDepth: 0.34,
-  wallThick: 0.014,
-  floorThick: 0.012,
-  baseY: 0.089,
-  closedZ: 0.052,
-  slideDist: 0.256,
-  /** Table front face (shelf edge) in the drawers' frame. */
-  frontZ: 0.24,
-} as const;
-
-export type CompartmentId = 'sofa-left' | 'sofa-right' | 'table-left' | 'table-right';
-
-/** Interior cavity of a drawer, in its sliding group's local space (origin at the floor). */
-export interface CompartmentCavity {
-  innerHalfWidth: number;
-  innerHalfDepth: number;
-  height: number;
-}
-
-/** userData flags set on drawer parts when rendered as colliders (explorer). */
-export interface CompartmentUserData {
-  /** Present on a drawer's sliding group: its drawer id. */
-  compartmentId?: CompartmentId;
-  /** Sliding group only: the cavity a character can hide in. */
-  compartmentCavity?: CompartmentCavity;
-  /** Sliding group only: animated 0 (closed) → 1 (fully open) progress. */
-  openProgress?: number;
-  /** Present on every collidable compartment mesh (they move, so colliders must update). */
-  compartmentCollider?: boolean;
-  /**
-   * Only collides while the character is inside a drawer cavity (when the sofa mesh itself is
-   * ignored). Also excluded from camera / shadow rays.
-   */
-  compartmentModeOnly?: boolean;
 }
 
 function SofaDrawerUnit({
@@ -243,7 +174,7 @@ function SofaDrawerUnit({
         userData={partData}
       >
         <boxGeometry args={[fasciaWidth, fasciaHeight, fasciaThick]} />
-        <meshStandardMaterial map={fabricMap} color="#ffffff" roughness={0.92} />
+        <meshStandardMaterial map={fabricMap} color="#ffffff" roughness={0.94} metalness={0} />
       </mesh>
     </group>
   );
@@ -312,6 +243,16 @@ function SofaCompartmentsInner({
     fabric: COMPARTMENT_TEXTURES.sofaFabric,
     wood: COMPARTMENT_TEXTURES.sofaWood,
   });
+
+  // Match the sofa.glb fabric weave density (~0.53 m per tile) without horizontal stretching
+  useEffect(() => {
+    const tileMeters = 0.53;
+    textures.fabric.repeat.set(
+      SOFA_DRAWER_DIMENSIONS.fasciaWidth / tileMeters,
+      SOFA_DRAWER_DIMENSIONS.fasciaHeight / tileMeters,
+    );
+    textures.fabric.needsUpdate = true;
+  }, [textures.fabric]);
 
   return (
     <group

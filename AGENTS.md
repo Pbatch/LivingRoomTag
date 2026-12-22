@@ -4,7 +4,7 @@ Shared instructions for AI coding agents working in this repository.
 
 ## Project Overview
 
-Living Room Tag: a multiplayer chameleon camouflage/tag game in a digital-twin living room.
+Living Room Tag: an online 2-player (and solo vs. bot) hide-and-seek tag game set in a digital-twin living room, starring toy-scale (~16 cm) potted-plant characters.
 - `game/`: TypeScript + Vite + React Three Fiber game app (`living-room-tag`, port `5174`), with P2P multiplayer in `src/multiplayer/` (`trystero`).
 - `packages/scene-shared/`: Shared scene rendering components & `SceneManifest` types (`@render/scene-shared`).
 - `game/public/`: Room snapshot (`scene.json`, `.glb` models, textures) exported from the separate `Render` design repo (pipeline + room editor). Treat it as imported data: layout/asset changes belong in `Render`, then get re-synced here.
@@ -16,6 +16,7 @@ Run before finishing changes (from the repo root):
 ```bash
 npm run tsc
 npm run lint
+npm run test
 npm run build
 ```
 
